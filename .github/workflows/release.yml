@@ -1,0 +1,272 @@
+name: Release
+
+# Push a SemVer tag (v1.2.3) to build and publish the runtime zip + launcher.
+# workflow_dispatch publishes manually with an explicit version and optional notes.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (x.y.z, no leading v)'
+        required: true
+        type: string
+      notes:
+        description: 'Release notes (optional; overrides tag message / release-notes/<version>.md)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Package and publish
+    runs-on: ${{ vars.RUNNER_LABEL || 'windows-latest' }}
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: true
+
+      - name: Resolve release metadata
+        id: meta
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTES: ${{ inputs.notes }}
+          NOTES_OUT: ${{ runner.temp }}/release-notes.md
+        run: |
+          $arguments = @()
+          if ($env:INPUT_VERSION) { $arguments += @('-Version', $env:INPUT_VERSION) }
+          if ($env:INPUT_NOTES) {
+            $notesInput = Join-Path $env:RUNNER_TEMP 'workflow-notes.md'
+            [System.IO.File]::WriteAllText($notesInput, $env:INPUT_NOTES, (New-Object System.Text.UTF8Encoding($false)))
+            $arguments += @('-NotesFile', $notesInput)
+          }
+          $arguments += @('-NotesOutFile', $env:NOTES_OUT, '-GithubOutput', $env:GITHUB_OUTPUT)
+          & .\scripts\resolve-release.ps1 @arguments
+
+      - name: Resolve runtime source
+        id: source
+        shell: pwsh
+        env:
+          SOURCE_DIR: ${{ vars.SOURCE_DIR || 'runtime' }}
+          SOURCE_RELEASE_TAG: ${{ vars.SOURCE_RELEASE_TAG }}
+          SOURCE_RELEASE_ASSET: ${{ vars.SOURCE_RELEASE_ASSET }}
+        run: |
+          $source = $env:SOURCE_DIR
+          if (-not $source) { $source = 'runtime' }
+          if ($env:SOURCE_RELEASE_TAG -or $env:SOURCE_RELEASE_ASSET) {
+            if (-not ($env:SOURCE_RELEASE_TAG -and $env:SOURCE_RELEASE_ASSET)) {
+              throw 'Set both SOURCE_RELEASE_TAG and SOURCE_RELEASE_ASSET repository variables, or neither.'
+            }
+            $downloadDir = Join-Path $env:RUNNER_TEMP 'dq4-source-release'
+            if (Test-Path -LiteralPath $downloadDir) { Remove-Item -LiteralPath $downloadDir -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $downloadDir | Out-Null
+            & gh release download $env:SOURCE_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $env:SOURCE_RELEASE_ASSET --dir $downloadDir --clobber
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not download source release asset $($env:SOURCE_RELEASE_TAG)/$($env:SOURCE_RELEASE_ASSET)"
+            }
+            $assetFile = Get-ChildItem -LiteralPath $downloadDir -File | Where-Object { $_.Name -eq $env:SOURCE_RELEASE_ASSET } | Select-Object -First 1
+            if (-not $assetFile) { throw 'Source release asset was not downloaded.' }
+            if ($assetFile.Extension -ne '.zip') { throw 'Runtime source release asset must be a zip with the runtime payload at its root.' }
+            $extractDir = Join-Path $env:RUNNER_TEMP 'dq4-source-extract'
+            if (Test-Path -LiteralPath $extractDir) { Remove-Item -LiteralPath $extractDir -Recurse -Force }
+            Expand-Archive -LiteralPath $assetFile.FullName -DestinationPath $extractDir -Force
+            $exe = Get-ChildItem -LiteralPath $extractDir -Recurse -File -Filter 'dq4pc.exe' | Select-Object -First 1
+            if (-not $exe) { throw 'Source zip does not contain dq4pc.exe.' }
+            $source = $exe.Directory.FullName
+            # Launcher assets are separate from the runtime zip. Prefer the source
+            # release assets; fall back to committing the two small files in runtime\.
+            foreach ($launcherName in @('DQ4Launcher.exe', 'DQ4Launcher.exe.config')) {
+              $launcherDest = Join-Path $source $launcherName
+              if (Test-Path -LiteralPath $launcherDest) { continue }
+              & gh release download $env:SOURCE_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $launcherName --dir $source --clobber 2>$null
+              if (Test-Path -LiteralPath $launcherDest) { continue }
+              $repoLauncher = Join-Path 'runtime' $launcherName
+              if (Test-Path -LiteralPath $repoLauncher) {
+                Copy-Item -LiteralPath $repoLauncher -Destination $launcherDest -Force
+                Write-Host "Using launcher asset from repo runtime\$launcherName"
+                continue
+              }
+              throw "Source release $($env:SOURCE_RELEASE_TAG) does not include $launcherName and repo runtime\$launcherName is not committed. Add both launcher assets to the source release, or commit DQ4Launcher.exe and DQ4Launcher.exe.config under runtime\."
+            }
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $source 'dq4pc.exe'))) {
+            throw "Runtime source '$source' is missing dq4pc.exe. Populate runtime\ with scripts/sync-runtime.ps1 (Git LFS), or set SOURCE_RELEASE_TAG/SOURCE_RELEASE_ASSET/SOURCE_DIR repository variables."
+          }
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "dir=$source`n", (New-Object System.Text.UTF8Encoding($false)))
+          Write-Host "Runtime source: $source"
+
+      - name: Preflight runtime payload
+        shell: pwsh
+        env:
+          RESOLVED_SOURCE_DIR: ${{ steps.source.outputs.dir }}
+        run: |
+          . .\scripts\lib\ReleaseLayout.ps1
+          $plan = Get-DQ4ReleasePlan -Source $env:RESOLVED_SOURCE_DIR
+          Write-Host ("Preflight OK: {0} files, {1:N0} bytes, advanced release CMDs: {2}" -f $plan.FileCount, $plan.TotalBytes, $plan.AdvancedReleaseCount)
+          foreach ($name in @('dq4pc.exe', 'gpu_ds.dll', 'spu_ds.dll', 'System.Text.Encoding.CodePages.dll', 'uitranslate.bin', '_dq4env.cmd')) {
+            $entry = $plan.Files | Where-Object { $_.RelativePath -eq $name } | Select-Object -First 1
+            if ($entry) { Write-Host ("  {0,-40} {1,12} B  sha256={2}" -f $entry.RelativePath, $entry.Size, $entry.Sha256) }
+          }
+          $launcher = Join-Path $env:RESOLVED_SOURCE_DIR 'DQ4Launcher.exe'
+          if (-not (Test-Path -LiteralPath $launcher)) { throw "Launcher missing: $launcher" }
+          Write-Host ("  {0,-40} {1,12} B  sha256={2}" -f 'DQ4Launcher.exe', (Get-Item -LiteralPath $launcher).Length, (Get-DQ4Sha256 -Path $launcher))
+
+      - name: Package release assets
+        shell: pwsh
+        env:
+          RESOLVED_SOURCE_DIR: ${{ steps.source.outputs.dir }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_NOTES_FILE: ${{ runner.temp }}/release-notes.md
+        run: |
+          & .\scripts\package.ps1 -Source $env:RESOLVED_SOURCE_DIR -OutDir dist -Version $env:RELEASE_VERSION -Tag $env:RELEASE_TAG -NotesFile $env:RELEASE_NOTES_FILE -Repository $env:GITHUB_REPOSITORY
+
+      - name: Verify package (local)
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          & .\scripts\verify-release.ps1 -PackageDir dist -Repository $env:GITHUB_REPOSITORY -Tag $env:RELEASE_TAG
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dq4-release-${{ steps.meta.outputs.version }}
+          overwrite: true
+          path: |
+            dist/DQ4PC_runtime_*.zip
+            dist/DQ4Launcher.exe
+            dist/DQ4Launcher.exe.config
+            dist/latest.json
+            dist/SHA256SUMS.txt
+            dist/release-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Create draft release and upload assets
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_NOTES_FILE: ${{ runner.temp }}/release-notes.md
+        run: |
+          $tag = $env:RELEASE_TAG
+          $repo = $env:GITHUB_REPOSITORY
+
+          if ($env:GITHUB_REF_TYPE -ne 'tag') {
+            $tagRef = 'refs/tags/' + $tag
+            & git rev-parse --verify --quiet $tagRef 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+              $tagSha = (& git rev-list -n 1 $tag).Trim()
+              if ($tagSha -ne $env:GITHUB_SHA) {
+                throw "Tag $tag already exists at $tagSha, not at this workflow commit $env:GITHUB_SHA. Delete/recreate the tag or dispatch this workflow on the tagged commit."
+              }
+            }
+          }
+
+          $existing = $null
+          $raw = & gh release view $tag --repo $repo --json isDraft 2>$null
+          if ($LASTEXITCODE -eq 0 -and $raw) {
+            $existing = $raw | ConvertFrom-Json
+          }
+          if ($existing) {
+            if (-not $existing.isDraft) {
+              throw "Release $tag already exists and is published; refusing to overwrite a published release. Bump the version."
+            }
+            Write-Host "Deleting previous unpublished draft release $tag"
+            & gh release delete $tag --repo $repo --yes
+            if ($LASTEXITCODE -ne 0) { throw "Failed to delete existing draft release $tag." }
+          }
+
+          $assetNames = @(
+            ('DQ4PC_runtime_' + $env:RELEASE_VERSION + '.zip'),
+            'DQ4Launcher.exe',
+            'DQ4Launcher.exe.config',
+            'latest.json',
+            'SHA256SUMS.txt'
+          )
+          $assetPaths = @()
+          foreach ($name in $assetNames) {
+            $path = Join-Path 'dist' $name
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing release asset: $path" }
+            $assetPaths += (Resolve-Path -LiteralPath $path).Path
+          }
+          & gh release create $tag @assetPaths --repo $repo --target $env:GITHUB_SHA --draft --title ('DQ4 PC v' + $env:RELEASE_VERSION) --notes-file $env:RELEASE_NOTES_FILE
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed for $tag." }
+
+      - name: Verify uploaded draft release assets
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          & .\scripts\verify-release.ps1 -PackageDir dist -Repository $env:GITHUB_REPOSITORY -Tag $env:RELEASE_TAG -Remote -SkipPayloadHash
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          & gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --draft=false
+          if ($LASTEXITCODE -ne 0) { throw "Failed to publish release $($env:RELEASE_TAG)." }
+
+      - name: Verify published release is latest
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          & .\scripts\verify-release.ps1 -PackageDir dist -Repository $env:GITHUB_REPOSITORY -Tag $env:RELEASE_TAG -Remote -RequirePublished -SkipPayloadHash
+
+      - name: Write job summary
+        if: always()
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $lines = @()
+          $lines += '# Release ' + $env:RELEASE_TAG
+          $lines += ''
+          $lines += '- Workflow status: ' + $env:JOB_STATUS
+          $lines += '- Repository: ' + $env:GITHUB_REPOSITORY
+          $lines += '- Commit: ' + $env:GITHUB_SHA
+          if (Test-Path -LiteralPath 'dist\release-manifest.json') {
+            $manifest = Get-Content -LiteralPath 'dist\release-manifest.json' -Raw | ConvertFrom-Json
+            $lines += '- Notes source: ' + $manifest.notes_source
+            $lines += '- Payload: ' + $manifest.source.file_count + ' files, ' + ('{0:N0}' -f [int64]$manifest.source.total_bytes) + ' bytes before zip'
+            $lines += '- Advanced release CMDs: ' + $manifest.source.advanced_release_cmd_count
+            $lines += ''
+            $lines += '| asset | size (bytes) | sha256 |'
+            $lines += '|---|---:|---|'
+            foreach ($asset in @($manifest.assets)) {
+              $lines += ('| ' + $asset.name + ' | ' + ('{0:N0}' -f [int64]$asset.size) + ' | `' + $asset.sha256 + '`' + ' |')
+            }
+          }
+          else {
+            $lines += ''
+            $lines += 'Package outputs were not generated (see the failed step).'
+          }
+          $lines += ''
+          $lines += 'Draft releases are unpublished and safe to delete; re-running this workflow replaces an unpublished draft.'
+          [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, (($lines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+
+      - name: Explain failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Write-Host 'Release workflow failed. No published release was overwritten.'
+          Write-Host 'If a draft release was created, it stays unpublished; fix the issue and re-run this workflow (the next run replaces the draft).'

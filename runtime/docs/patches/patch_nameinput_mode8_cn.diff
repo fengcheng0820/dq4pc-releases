@@ -1,0 +1,602 @@
+--- final24merge/src/nameinput.cs
++++ name8/src/nameinput.cs
+@@ -1131,7 +1131,11 @@
+     internal sealed class NameInputUi
+     {
+         public const int VW = 256, VH = 240;
+-        public const int MaxNameChars = 4;
++        // Name slots of the CURRENT name-entry mode: 4 = hero / adventure book, 8 = immigrant town
++        // (mode 8 has no gender window and requires exactly 8 characters).  Set by
++        // NameInputNative.OpenOverlay() through SetNameSlotCount() before Reset().
++        public int MaxNameChars = 4;
++        public bool TownName;
+         public const int MaxRowWidth = 224;   // candidates are packed into rows by pixel width
+         public const int CandidateRow0Y = 98;
+         public const int CandidateRow1Y = 116;
+@@ -1532,6 +1536,14 @@
+             return sb.ToString();
+         }
+ 
++        // Configure how many name slots the current name-entry mode needs (4 hero / 8 town).
++        // Must be called BEFORE Reset()/Rebuild(): every length limit and the preview use it.
++        public void SetNameSlotCount(int slots)
++        {
++            MaxNameChars = slots >= 4 && slots <= 8 ? slots : 4;
++            TownName = MaxNameChars == 8;
++        }
++
+         public void Reset()
+         {
+             Cands.Clear();
+@@ -1543,7 +1555,9 @@
+             Language = LangCn;
+             EnUpper = false;
+             KanaPage = 0;
+-            Status = "\u62FC\u97F3\u9009\u5B57\uFF0C\u6700\u591A 4 \u5B57\uFF1BStart/Enter \u63D0\u4EA4\u3002";
++            Status = TownName
++                ? "\u62FC\u97F3\u9009\u5B57\uFF1A\u57CE\u9547\u540D\u9700\u8981\u6B63\u597D " + MaxNameChars + " \u5B57\uFF1BStart/Enter \u63D0\u4EA4\u3002"
++                : "\u62FC\u97F3\u9009\u5B57\uFF0C\u6700\u591A " + MaxNameChars + " \u5B57\uFF1BStart/Enter \u63D0\u4EA4\u3002";
+             StatusWarn = false;
+             HelpOpen = false; ErrorOpen = false; Confirmed = false; WantExit = false;
+             ErrorName = "";
+@@ -1726,15 +1740,15 @@
+             SwitchLanguage(lang - Language);
+         }
+ 
+-        // append one name character (max 4 slots); the game code is chosen per character later
++        // append one name character (up to MaxNameChars slots: 4 hero / 8 town)
+         bool AppendNameChar(char ch)
+         {
+-            if (NameChars.Count >= MaxNameChars) { SetStatus("\u540D\u5B57\u6700\u591A 4 \u4E2A\u5B57\u3002", true); return false; }
++            if (NameChars.Count >= MaxNameChars) { SetStatus("\u540D\u5B57\u6700\u591A " + MaxNameChars + " \u4E2A\u5B57\u3002", true); return false; }
+             NameChars.Add(ch.ToString());
+             SetStatus("", false);
+             if (NameChars.Count >= MaxNameChars)
+             {
+-                // 4/4: park the cursor on the confirm key (pad: the OK key of the current grid)
++                // slots full: park the cursor on the confirm key (pad: the OK key of the current grid)
+                 if (IsPad) ParkOnKey("OK"); else { Focus = KZoneActions; ActionSel = 0; }
+             }
+             return true;
+@@ -1817,7 +1831,7 @@
+                 if (best == null) return false;                 // pending/invalid prefix
+                 if (best == "n" && !final && PinyinBuf.Length == 1) return false;   // wait for a vowel/nn
+                 PinyinBuf = PinyinBuf.Substring(best.Length);
+-                if (NameChars.Count >= MaxNameChars) { SetStatus("\u540D\u5B57\u6700\u591A 4 \u4E2A\u5B57\u3002", true); return false; }
++                if (NameChars.Count >= MaxNameChars) { SetStatus("\u540D\u5B57\u6700\u591A " + MaxNameChars + " \u4E2A\u5B57\u3002", true); return false; }
+                 NameChars.Add(kana);
+             }
+             return true;
+@@ -2168,7 +2182,7 @@
+             if (c == null) { SetStatus("\u6CA1\u6709\u53EF\u9009\u5019\u9009\u3002", true); return; }
+             if (NameChars.Count + c.Text.Length > MaxNameChars)
+             {
+-                SetStatus("\u540D\u5B57\u6700\u591A 4 \u4E2A\u6C49\u5B57\uFF0C\u65E0\u6CD5\u518D\u6DFB\u52A0\u3002", true);
++                SetStatus("\u540D\u5B57\u6700\u591A " + MaxNameChars + " \u4E2A\u6C49\u5B57\uFF0C\u65E0\u6CD5\u518D\u6DFB\u52A0\u3002", true);
+                 return;
+             }
+             for (int i = 0; i < c.Text.Length; i++) NameChars.Add(c.Text[i].ToString());
+@@ -2180,7 +2194,7 @@
+             {
+                 if (IsPad) { Focus = FZoneKb; PadRow = 4; PadCol = 1; }
+                 else { Focus = KZoneActions; ActionSel = 0; }
+-                SetStatus("\u540D\u5B57\u5DF2\u6EE1 4 \u5B57\uFF0C\u6309" + (IsPad ? "\u786E\u5B9A / Start \u63D0\u4EA4\u3002" : " Enter \u63D0\u4EA4\u3002"), false);
++                SetStatus("\u540D\u5B57\u5DF2\u6EE1 " + MaxNameChars + " \u5B57\uFF0C\u6309" + (IsPad ? "\u786E\u5B9A / Start \u63D0\u4EA4\u3002" : " Enter \u63D0\u4EA4\u3002"), false);
+             }
+         }
+ 
+@@ -2216,13 +2230,28 @@
+             SetStatus("\u8FD4\u56DE\uFF08\u539F\u578B\u4E0D\u8FDB\u5165\u6E38\u620F\uFF09\u3002", false);
+         }
+ 
+-        // Submit the current name (Start / Enter / the \u786E\u5B9A action).  An EMPTY name is
+-        // legal: the official default name is used and the game's native gender window decides
+-        // which one (male \u7D22\u7F57 / female \u7D22\u83F2\u4E9A) -- see RequestSubmit().
++        // Submit the current name (Start / Enter / the \u786E\u5B9A action).
++        //   * hero (MaxNameChars == 4): an EMPTY name is legal -- the official default name is used
++        //     and the game's native gender window decides which one (male \u7D22\u7F57 / female \u7D22\u83F2\u4E9A);
++        //   * immigrant town (MaxNameChars == 8): the name must be EXACTLY 8 characters (native
++        //     \u304A\u308F\u308B requires strlen(0x800FFA28) == desc+0x48 == 8) and there is no gender window.
+         public void ValidateName()
+         {
+             string nm = CurrentName;
+-            if (nm.Length > MaxNameChars) { SetStatus("\u540D\u5B57\u6700\u591A 4 \u4E2A\u6C49\u5B57\u3002", true); return; }
++            if (nm.Length > MaxNameChars) { SetStatus("\u540D\u5B57\u6700\u591A " + MaxNameChars + " \u4E2A\u6C49\u5B57\u3002", true); return; }
++            if (TownName)
++            {
++                if (nm.Length == 0)
++                {
++                    SetStatus("\u57CE\u9547\u540D\u9700\u8981\u6B63\u597D " + MaxNameChars + " \u4E2A\u5B57\u3002", true);
++                    return;
++                }
++                if (nm.Length != MaxNameChars)
++                {
++                    SetStatus("\u57CE\u9547\u540D\u9700\u8981\u6B63\u597D " + MaxNameChars + " \u4E2A\u5B57\uFF08\u5DF2\u8F93\u5165 " + nm.Length + " \u4E2A\uFF09\u3002", true);
++                    return;
++                }
++            }
+             if (nm.Length > 0 && Data.Forbidden.Contains(nm))
+             {
+                 ErrorOpen = true;
+@@ -2234,9 +2263,12 @@
+             if (InGame)
+             {
+                 Submitting = true;
+-                SetStatus(nm.Length == 0
+-                    ? "\u7A7A\u540D\u63D0\u4EA4\uFF1A\u9ED8\u8BA4\u540D\u8DDF\u968F\u6E38\u620F\u539F\u751F\u6027\u522B\u7A97\u53E3\u3002"
+-                    : "\u540D\u5B57\u5DF2\u63D0\u4EA4\uFF0C\u8FDB\u5165\u6E38\u620F\u539F\u751F\u6027\u522B\u7A97\u53E3\u3002", false);
++                if (TownName)
++                    SetStatus("\u57CE\u9547\u540D\u5DF2\u63D0\u4EA4\uFF0C\u4EA4\u7ED9\u6E38\u620F\u539F\u751F\u540D\u5B57\u7A97\u53E3\u786E\u8BA4\u3002", false);
++                else
++                    SetStatus(nm.Length == 0
++                        ? "\u7A7A\u540D\u63D0\u4EA4\uFF1A\u9ED8\u8BA4\u540D\u8DDF\u968F\u6E38\u620F\u539F\u751F\u6027\u522B\u7A97\u53E3\u3002"
++                        : "\u540D\u5B57\u5DF2\u63D0\u4EA4\uFF0C\u8FDB\u5165\u6E38\u620F\u539F\u751F\u6027\u522B\u7A97\u53E3\u3002", false);
+                 return;
+             }
+             SetStatus("\u540D\u5B57\u5DF2\u786E\u5B9A\uFF1A\u300C" + nm + "\u300D\uFF08\u539F\u578B\uFF1A\u4E0D\u5199\u5165\u6E38\u620F\uFF09\u3002", false);
+@@ -2244,6 +2276,7 @@
+ 
+         public void FillOfficial()
+         {
++            if (TownName) { SetStatus("\u57CE\u9547\u540D\u6CA1\u6709\u5B98\u65B9\u540D\u53EF\u586B\u3002", true); return; }
+             if (Language != LangCn) { SetStatus("\u5B98\u65B9\u540D\u5FEB\u6377\u586B\u5145\u4EC5\u4E2D\u6587\u6A21\u5F0F\u53EF\u7528\u3002", true); return; }
+             if (Data.Officials.Count == 0) { SetStatus("\u6CA1\u6709\u5B98\u65B9\u540D\u3002", true); return; }
+             NameOfficial o = Data.Officials[0];
+@@ -2431,8 +2464,10 @@
+ 
+         // Top-left list window: official-name quick fill.  The self-drawn gender row is gone: the
+         // player chooses the gender in the game's own native gender window after submitting.
++        // Immigrant-town naming has no official name and no gender window -> row hidden.
+         void DrawList(NameCanvas c)
+         {
++            if (TownName) return;
+             int y2 = 40;
+             bool f2 = (!IsPad) && Focus == KZoneOfficial;
+             if (f2) c.BlendRect(20, y2 - 2, 86, 17, (70 << 24) | (210 << 16) | (225 << 8) | 215);
+@@ -2441,11 +2476,23 @@
+             Text(c, 60, y2, OfficialNameNow(), ColGold);
+         }
+ 
+-        // Name preview window: 4 slots, star = empty.
++        // Name preview window: MaxNameChars slots (4 hero / 8 town), star = empty.
++        // The 4-slot layout is pixel-identical to the previous build (102 = 128 - 4*13/2);
++        // the 8-slot town preview is centred and gets its own wider native-style box because it is
++        // wider than the native 4-slot preview window painted in the base image.
+         void DrawPreview(NameCanvas c)
+         {
+             int y = 29;
+-            int sx = 102;
++            int sx = 128 - MaxNameChars * 13 / 2;
++            if (TownName)
++            {
++                int bx = sx - 4, bw = MaxNameChars * 13 + 6;
++                c.FillRect(bx, 22, bw, 27, ColBox);
++                c.FillRect(bx, 22, bw, 1, ColBorderLight);
++                c.FillRect(bx, 22, 1, 27, ColBorderLight);
++                c.FillRect(bx, 22 + 26, bw, 1, ColBorderDark);
++                c.FillRect(bx + bw - 1, 22, 1, 27, ColBorderDark);
++            }
+             for (int i = 0; i < MaxNameChars; i++)
+             {
+                 if (i < NameChars.Count) Text(c, sx + i * 13, y, NameChars[i], ColText);
+@@ -2473,7 +2520,7 @@
+         void DrawMain(NameCanvas c)
+         {
+             // title row (inside the game big window's title bar) + current input mode badge
+-            TextCenter(c, 128, 59, "\u540D\u5B57\u8F93\u5165\uFF08" + LanguageLabel + "\uFF09", ColText);
++            TextCenter(c, 128, 59, (TownName ? "\u57CE\u9547\u540D\u8F93\u5165\uFF08" : "\u540D\u5B57\u8F93\u5165\uFF08") + LanguageLabel + "\uFF09", ColText);
+             TextRight(c, ContentX1, 59, ModeBadge, IsPad ? ColGold : ColDim);
+ 
+             // pinyin row
+@@ -2570,7 +2617,7 @@
+             else Backdrop(c);
+             ModalWindow(c, PadWinX, PadWinY, PadWinW, PadWinH);      // flat native window, no ghosting
+             // title row (native style: centred, same 8x14 font)
+-            TextCenter(c, 128, PadTitleY, "\u540D\u5B57\u8F93\u5165", ColText);
++            TextCenter(c, 128, PadTitleY, TownName ? "\u57CE\u9547\u540D\u8F93\u5165" : "\u540D\u5B57\u8F93\u5165", ColText);
+             TextRight(c, PadContentX1, PadTitleY, "\u624B\u67C4\u00B7" + PadStyleShort, ColGold);
+             // language tabs: [中][英][日] -- D-pad left/right on this row switches the input method
+             int tabW = 40, tabGap = 6;
+@@ -2585,7 +2632,7 @@
+                 int lw = Measure(LangTabs[i]);
+                 Text(c, tx + (tabW - lw) / 2, PadLangTabY + 1, LangTabs[i], on ? ColGold : ColDim);
+             }
+-            // name preview row (4 slots, same star as the native preview)
++            // name preview row (MaxNameChars slots, same star as the native preview)
+             Text(c, PadContentX0, PadPreviewY, "\u540D\u5B57", ColDim);
+             for (int i = 0; i < MaxNameChars; i++)
+             {
+@@ -2604,14 +2651,14 @@
+             {
+                 Text(c, PadContentX0, py, "\u5B57\u6BCD", ColDim);
+                 Text(c, 50, py, (EnUpper ? "\u5927\u5199" : "\u5C0F\u5199") + "\uFF08CAPS \u5207\u6362\uFF09", ColText);
+-                TextRight(c, PadContentX1, py, "\u5DF2\u8F93\u5165 " + NameChars.Count + "/4", ColDim);
++                TextRight(c, PadContentX1, py, "\u5DF2\u8F93\u5165 " + NameChars.Count + "/" + MaxNameChars, ColDim);
+             }
+             else
+             {
+                 Text(c, PadContentX0, py, "\u5047\u540D", ColDim);
+                 Text(c, 50, py, "\u4E94\u5341\u97F3 " + (KanaPage + 1) + "/4" +
+                       (PinyinBuf.Length > 0 ? "  \u7F57\u9A6C\u5B57:" + PinyinBuf : ""), ColText);
+-                TextRight(c, PadContentX1, py, "\u5DF2\u8F93\u5165 " + NameChars.Count + "/4", ColDim);
++                TextRight(c, PadContentX1, py, "\u5DF2\u8F93\u5165 " + NameChars.Count + "/" + MaxNameChars, ColDim);
+             }
+             // candidate / info row
+             int cy = PadCandidateY;
+@@ -3297,7 +3344,7 @@
+             ok = Pick(ui, "hua", '\u534E', out pickErr);
+             check(ok, "06 picked \u534E via keyboard");
+             check(ui.CurrentName == "\u5F20\u4F1F\u660E\u534E", "06 name is \u5F20\u4F1F\u660E\u534E (4 chars)");
+-            check(ui.NameChars.Count == NameInputUi.MaxNameChars, "06 4 name slots are full");
++            check(ui.NameChars.Count == ui.MaxNameChars, "06 name slots are full");
+             check(ui.Focus == NameInputUi.KZoneActions && ui.ActionSel == 0, "06 focus jumps to \u786E\u5B9A action after 4th char");
+             Shot(ui, shotDir, "06_four_chars_full", "4 \u5B57\u6EE1\uFF08\u5F20\u4F1F\u660E\u534E\uFF09\uFF0C\u5149\u6807\u5728\u300C\u786E\u5B9A\u300D", manifest, states);
+ 
+@@ -4030,16 +4077,26 @@
+     internal static class NameInputNative
+     {
+         // ---------------------------------------------------------------- RE addresses
+-        public const uint AddrNameBuf = 0x800FFA28;    // 4 x 2-byte name slots (big-endian)
+-        public const uint AddrHeroName = 0x80010574;   // hero record name (native flow target)
++        // (nameflow-audit 2026-12-07; note: the audit text writes "0x800F95E4" for the mode, but the
++        //  real instruction is lui 0x800f + sw -0x6a1c == 0x800E95E4 -- verified against type44
++        //  0x8013F1C0 and type46 0x80140440 in re/overlays/*.lst and against entry2.bin RAM.)
++        public const uint AddrNameBuf = 0x800FFA28;    // 8 x 2-byte name slots (big-endian) + 2B term
++        public const uint AddrHeroName = 0x80010574;   // hero record name (native hero flow target)
+         public const uint AddrHeroGender = 0x8001058F; // hero record gender byte (0x41 male / 0x81 female)
+-        public const uint AddrScreenMode = 0x800FFFB0; // 3 = name-entry flow active
+-        public const uint AddrDialogState = 0x800F73F0;// 0 = kana grid, 4 = nested dialog
+-        public const uint AddrCursorIdx = 0x800F7220;  // 0..65 selected cell
+-        public const uint AddrCursorCode = 0x800F7224; // SJIS code / 0x64xx command cell
++        public const uint AddrScreenMode = 0x800FFFB0; // 3 = name-entry flow active (window formatter scratch)
++        public const uint AddrDialogState = 0x800F73F0;// 0 = kana grid, 4/8 = nested dialog on top
++        public const uint AddrCursorIdx = 0x800F7220;  // 0..65 selected cell (desc+0x08)
++        public const uint AddrCursorCode = 0x800F7224; // SJIS code / 0x64xx command cell (desc+0x0C)
+         public const uint AddrGenderCursor = 0x800F73B0;// gender dialog cursor: 0 = おとこ, 1 = おんな
+         public const uint AddrSaveCursor = 0x800F7540; // memcard prompt cursor: 0 = はい, 1 = いいえ
+-        public const int NameSlots = 4;
++        public const uint AddrNameMode = 0x800E95E4;   // u32 name-window required length: 4 = hero, 8 = town
++        public const uint AddrActiveDesc = 0x800E9568; // u32 -> active text descriptor; desc+0x48 = mode
++        public const uint AddrTownNamePtr = 0x800C06B8;// u32 -> global; town name stored at +0x11D8 (0x80023D48)
++        public const int HeroSlots = 4;                // hero / adventure book: exactly 4 chars + gender window
++        public const int TownSlots = 8;                // immigrant town: exactly 8 chars, no gender window
++        public const int MaxSlots = 8;                 // name buffer capacity = 8 x 2 bytes + terminator
++        public static int NameSlots = HeroSlots;       // slots of the CURRENT name-entry mode (4 or 8)
++        public static bool TownMode;                   // current name entry is the immigrant-town mode
+         public static readonly int[] CmdCodes = { 0x6401, 0x6402, 0x6403, 0x6404, 0x6405 };
+ 
+         // native pad ids (see pad.cs / interp: 13 = Circle/○ = confirm in this game)
+@@ -4100,7 +4157,7 @@
+         static bool autoGenderCircleSent;
+         static int autoSaveMoves, autoSaveCircleFrame;
+         static bool autoSaveCircleSent;
+-        static readonly int[] writtenCodes = new int[NameSlots];
++        static readonly int[] writtenCodes = new int[MaxSlots];
+         static int writtenSlots;
+         static string writtenName = "";      // name currently written to 0x800FFA28
+ 
+@@ -4341,6 +4398,50 @@
+             return false;
+         }
+ 
++        // ---------------------------------------------------------------- name-window mode
++        // The game only has two free-name entry points (nameflow-audit 2026-12-07):
++        //   * hero / adventure book: [0x800E95E4] = 4, exactly 4 chars, native gender window follows;
++        //   * immigrant town:         [0x800E95E4] = 8, exactly 8 chars, no gender window, the
++        //     event closes the kana window and continues (name is stored by the event at
++        //     [[0x800C06B8]+0x11D8] via EXE 0x80023D48).
++        // The value is copied into desc+0x48 when the message context is initialised
++        // (EXE 0x80085EDC) and おわる (0x6405) requires strlen(0x800FFA28) == desc+0x48
++        // (EXE 0x8008AF74-0x8008AF94), so a town name must be EXACTLY 8 characters.
++        static int ReadNameMode(Psx p)
++        {
++            return (int)p.RamRd32(AddrNameMode);
++        }
++
++        static int ReadDescNameLen(Psx p)
++        {
++            uint desc = p.RamRd32(AddrActiveDesc);
++            if (desc < 0x80000000u + 0x10u || desc > 0x801FFFFFu - 0x4Cu) return -1;
++            return (int)p.RamRd32(desc + 0x48);
++        }
++
++        // The kana-grid screen is really visible (native window still open, no nested dialog).
++        static bool NativeGridVisible(Psx p)
++        {
++            if (p.RamRd16(AddrScreenMode) != 3) return false;
++            if (p.RamRd16(AddrDialogState) != 0) return false;
++            int idx = p.RamRd16(AddrCursorIdx);
++            if (idx < 0 || idx > 65) return false;
++            return CursorCodeOk(p.RamRd16(AddrCursorCode));
++        }
++
++        // Town flow: the event copies the name out of 0x800FFA28 into the town-name global right
++        // after the kana window closes (EXE event overlay: 0x8008E87C close -> 0x800A4580 copy ->
++        // 0x80023D48 store at [[0x800C06B8]+0x11D8]).  Seeing our first character there is the
++        // precise "the native name window accepted the name and the town event continues" signal.
++        static bool TownNameStored(Psx p)
++        {
++            uint basePtr = p.RamRd32(AddrTownNamePtr);
++            if (basePtr < 0x80000000u || basePtr > 0x801EE000u) return false;
++            int code = p.RamRd16(basePtr + 0x11D8);
++            if (code == 0) return false;
++            return writtenSlots > 0 && code == writtenCodes[0];
++        }
++
+         // Is the CURRENT name-entry session still alive?  Used to decide when an ESC/failure
+         // suppression may be released (a new "create book" must re-open the overlay, but the same
+         // session must not pop the overlay back over the native kana grid).
+@@ -4388,15 +4489,19 @@
+         {
+             if (!Enabled) return false;
+             if (graceFrames > 0) return false;
+-            int mode = p.RamRd16(AddrScreenMode);
+-            if (mode != 3) return false;
++            if (p.RamRd16(AddrScreenMode) != 3) return false;
+             if (p.RamRd16(AddrDialogState) != 0) return false;
+             int idx = p.RamRd16(AddrCursorIdx);
+             if (idx < 0 || idx > 65) return false;
+             if (!CursorCodeOk(p.RamRd16(AddrCursorCode))) return false;
++            // Name-window mode: 4 = hero / adventure book, 8 = immigrant town.  Anything else means
++            // the native screen is not one of the two free-name entry points -> keep native.
++            int nameMode = ReadNameMode(p);
++            if (nameMode != HeroSlots && nameMode != TownSlots) return false;
++            if (nameMode == TownSlots && ReadDescNameLen(p) != TownSlots) return false;  // wait until the 8-slot context is live
+             // name slots: empty or a valid 2-byte symbol; a pre-filled Japanese kana name is left
+             // to the native kana UI (editing/rename path stays untouched)
+-            for (int i = 0; i < NameSlots; i++)
++            for (int i = 0; i < nameMode; i++)
+             {
+                 int b0 = p.RamRd8(AddrNameBuf + (uint)(i * 2));
+                 int b1 = p.RamRd8(AddrNameBuf + (uint)(i * 2 + 1));
+@@ -4453,9 +4558,12 @@
+                 hex.Append(code.ToString("X4")).Append(' ');
+             }
+             writtenSlots = name == null ? 0 : name.Length;
++            if (writtenSlots > NameSlots) writtenSlots = NameSlots;
+             writtenName = name == null ? "" : name;
+             WriteCount++;
+             Console.WriteLine("[nameint] write name=\"" + (name == null ? "" : name) + "\" codes=" + hex.ToString().Trim() +
++                              " slots=" + NameSlots + " bytes=" + (NameSlots * 2) +
++                              (TownMode ? " (town mode: exactly 8 chars, no gender window)" : " (hero mode)") +
+                               " -> 0x" + AddrNameBuf.ToString("X8"));
+         }
+ 
+@@ -4546,7 +4654,7 @@
+             if (graceFrames > 0) return;
+             if (!DetectGrid(p)) return;
+             if (!EnsureLoaded()) { Enabled = false; return; }
+-            OpenOverlay(p);
++            OpenOverlay(p, ReadNameMode(p));
+         }
+ 
+         // ---------------------------------------------------------------- submit / native hand-over
+@@ -4561,18 +4669,31 @@
+             }
+         }
+ 
+-        // The player's name (or the official default placeholder for an empty submission) is
++        // The player's name (or the official default placeholder for an empty hero submission) is
+         // written to the name slots and one native Circle pulse leaves the kana grid via owari.
+-        // The overlay stays painted on top until the game's native gender window is really open,
+-        // so the player transitions straight from the CN overlay to the native gender window.
++        //   * hero (mode 4): the overlay stays painted on top until the game's native gender window
++        //     is really open, so the player transitions straight from the CN overlay to that window;
++        //   * immigrant town (mode 8): there is NO gender window.  The town event closes the kana
++        //     window itself (0x8008E87C) and copies the name to the town-name global
++        //     (0x80023D48).  The overlay closes as soon as the native kana window is gone (or the
++        //     town-name global holds our first character), and the event dialogue continues.
+         static void SubmitTick(Psx p)
+         {
+             phaseFrames++;
+             if (phaseFrames == 1)
+             {
++                townCloseFrames = 0;
+                 string nm;
+                 lock (stateLock) { nm = commitName; commitPending = false; }
+-                if (string.IsNullOrEmpty(nm))
++                if (TownMode)
++                {
++                    if (string.IsNullOrEmpty(nm) || nm.Length != TownSlots)
++                    {
++                        FallBackToNative("town name is not exactly " + TownSlots + " chars");
++                        return;
++                    }
++                }
++                else if (string.IsNullOrEmpty(nm))
+                 {
+                     defaultFollow = true;
+                     nm = OfficialDefaultName("male");       // placeholder; follows the gender window
+@@ -4581,11 +4702,39 @@
+                 p.RamWr32(AddrCursorIdx, 65);               // owari
+                 p.RamWr32(AddrCursorCode, 0x6405);
+                 LogPhase("submit", "name=\"" + nm + "\" written to 0x" + AddrNameBuf.ToString("X8") +
+-                                   (defaultFollow ? " (empty input: official default name follows the native gender window)"
+-                                                  : " (player-typed name)") +
++                                   (TownMode ? " (town mode: exactly 8 chars, no gender window)"
++                                             : (defaultFollow ? " (empty input: official default name follows the native gender window)"
++                                                              : " (player-typed name)")) +
+                                    "; native cursor -> owari(65)");
+             }
+             if (phaseFrames == 10 && PulseIdle) StartPulse(PadCircle, 8);
++            if (TownMode)
++            {
++                // No gender window in this flow.  Close the overlay once the native kana window is
++                // really gone (2 consecutive frames) or once the event has stored the town name.
++                if (phaseFrames > 20)
++                {
++                    if (TownNameStored(p))
++                    {
++                        VerifyTownNameStored(p);
++                        FinishHandover("town name accepted: event stored it at [[0x800C06B8]+0x11D8]; town event continues (no gender window)");
++                        return;
++                    }
++                    if (!NativeGridVisible(p))
++                    {
++                        townCloseFrames++;
++                        if (townCloseFrames >= 2)
++                        {
++                            VerifyTownNameStored(p);
++                            FinishHandover("native kana window closed after owari; town event continues (no gender window)");
++                            return;
++                        }
++                    }
++                    else townCloseFrames = 0;
++                }
++                if (phaseFrames > 400) { FallBackToNative("town kana window did not close after owari"); return; }
++                return;
++            }
+             if (phaseFrames > 20 && p.RamRd16(AddrDialogState) != 0)
+             {
+                 phase = PhGender;
+@@ -4603,6 +4752,22 @@
+             if (phaseFrames > 400) { FallBackToNative("native gender dialog did not appear"); return; }
+         }
+ 
++        // Diagnostic only: read the stored town name back and compare it with what we wrote.
++        static void VerifyTownNameStored(Psx p)
++        {
++            uint basePtr = p.RamRd32(AddrTownNamePtr);
++            if (basePtr < 0x80000000u || basePtr > 0x801EE000u) { LogPhase("town", "town-name global pointer invalid"); return; }
++            StringBuilder sb = new StringBuilder();
++            int match = 0;
++            for (int i = 0; i < TownSlots; i++)
++            {
++                int code = p.RamRd16(basePtr + 0x11D8u + (uint)(i * 2));
++                sb.Append(code.ToString("X4")).Append(' ');
++                if (i < writtenSlots && code == writtenCodes[i]) match++;
++            }
++            LogPhase("town", "stored town name codes=" + sb.ToString().Trim() + " match=" + match + "/" + writtenSlots);
++        }
++
+         // The native gender window is the game's own window and is operated by the player.  For an
+         // empty submission the official default name mirrors the native gender cursor while the
+         // window is open; the game copies the name slots into the hero record when the player
+@@ -4816,6 +4981,7 @@
+         }
+ 
+         static int genderCircleFrame;
++        static int townCloseFrames;          // consecutive frames the native kana window was gone (town mode)
+         static long curFrame;
+ 
+         static void LogPhase(string what, string detail)
+@@ -4825,13 +4991,16 @@
+         }
+ 
+         // ---------------------------------------------------------------- overlay open / close
+-        static void OpenOverlay(Psx p)
+-        {
++        static void OpenOverlay(Psx p, int nameMode)
++        {
++            NameSlots = nameMode == TownSlots ? TownSlots : HeroSlots;
++            TownMode = NameSlots == TownSlots;
++            ui.SetNameSlotCount(NameSlots);
+             ui.Reset();
+             ApplyAutoLanguage();
+             ui.InGame = true;
+             string pre = ReadBuffer(p);
+-            if (pre.Length > 0 && pre.Length <= NameInputUi.MaxNameChars)
++            if (pre.Length > 0 && pre.Length <= ui.MaxNameChars)
+                 for (int i = 0; i < pre.Length; i++) ui.NameChars.Add(pre[i].ToString());
+             phase = PhIdle;
+             autoDrive = false;
+@@ -4841,9 +5010,12 @@
+             writtenName = "";
+             IsOpen = true;
+             OpenCount++;
+-            ui.SetStatus("\u62FC\u97F3\u9009\u5B57\uFF0C\u6700\u591A 4 \u5B57\uFF1BStart/Enter=\u63D0\u4EA4\uFF0CESC=\u539F\u751F\u5047\u540D", false);
+-            LogPhase("open", "native name grid detected -> overlay open (mode=3 idx=" +
+-                             p.RamRd16(AddrCursorIdx) + " pre=\"" + pre + "\")");
++            ui.SetStatus(TownMode
++                ? "\u62FC\u97F3\u9009\u5B57\uFF1A\u57CE\u9547\u540D\u9700\u8981\u6B63\u597D 8 \u5B57\uFF1BStart/Enter=\u63D0\u4EA4\uFF0CESC=\u539F\u751F\u5047\u540D"
++                : "\u62FC\u97F3\u9009\u5B57\uFF0C\u6700\u591A 4 \u5B57\uFF1BStart/Enter=\u63D0\u4EA4\uFF0CESC=\u539F\u751F\u5047\u540D", false);
++            LogPhase("open", "native name grid detected -> overlay open (nameMode=" + nameMode +
++                             " slots=" + NameSlots + " descLen=" + ReadDescNameLen(p) +
++                             " idx=" + p.RamRd16(AddrCursorIdx) + " pre=\"" + pre + "\")");
+             if (!string.IsNullOrEmpty(CompositeShotDir))
+             {
+                 // window mode: Render()/Composite() must stay on the UI thread -> defer to OnPaint
+@@ -4875,6 +5047,8 @@
+             }
+             catch (Exception) { }
+             LogPhase("closed", why + "; overlay suppressed for this name-entry session");
++            NameSlots = HeroSlots;          // session over: helpers fall back to the hero width
++            TownMode = false;
+         }
+ 
+         static void FallBackToNative(string why)
+@@ -4892,6 +5066,8 @@
+             }
+             catch (Exception) { }
+             LogPhase("fallback", why + " -> native input for this session");
++            NameSlots = HeroSlots;
++            TownMode = false;
+         }
+ 
+         static bool HeroNameMatches(Psx p)
+@@ -4973,15 +5149,28 @@
+             if (ui.WantExit) RequestCancel();
+         }
+ 
+-        // Pad Start / keyboard Enter submit -> write the name (empty = official default placeholder)
+-        // and hand the flow over to the game's own native gender window.  The overlay closes as soon
+-        // as that native window is really open (see SubmitTick), so the player never sees the native
+-        // kana grid in between.
++        // Pad Start / keyboard Enter submit -> write the name (hero: empty = official default
++        // placeholder; town: must be exactly 8 chars) and hand the flow over to the game:
++        //   * hero: the overlay closes as soon as the native gender window is really open;
++        //   * town: there is no gender window; the event closes the kana window and continues.
+         public static void RequestSubmit(string name)
+         {
+             if (name == null) name = "";
++            if (TownMode)
++            {
++                if (name.Length != TownSlots)
++                {
++                    if (ui != null) ui.SetStatus("\u57CE\u9547\u540D\u9700\u8981\u6B63\u597D " + TownSlots + " \u4E2A\u5B57\uFF08\u5DF2\u8F93\u5165 " + name.Length + " \u4E2A\uFF09\u3002", true);
++                    return;
++                }
++            }
++            else if (name.Length > HeroSlots)
++            {
++                if (ui != null) ui.SetStatus("\u540D\u5B57\u6700\u591A " + HeroSlots + " \u4E2A\u5B57\u3002", true);
++                return;
++            }
+             // every submitted character must have a native game code (CN sidecar or SJIS); an
+-            // empty name is legal (official default name follows the native gender window)
++            // empty hero name is legal (official default name follows the native gender window)
+             for (int i = 0; i < name.Length; i++)
+             {
+                 if (CodeForChar(name[i]) == 0)
+@@ -4991,7 +5180,7 @@
+                 }
+             }
+             lock (stateLock) { commitName = name; commitPending = true; }
+-            defaultFollow = name.Length == 0;
++            defaultFollow = !TownMode && name.Length == 0;
+             phase = PhSubmit;
+             phaseFrames = 0;
+             autoDrive = true;          // short handshake: game runs, real input isolated
+@@ -5000,13 +5189,17 @@
+             if (ui != null)
+             {
+                 ui.Submitting = true;
+-                ui.SetStatus(name.Length == 0
+-                    ? "\u7A7A\u540D\u63D0\u4EA4\uFF1A\u9ED8\u8BA4\u540D\u8DDF\u968F\u6E38\u620F\u539F\u751F\u6027\u522B\u7A97\u53E3\u3002"
+-                    : "\u540D\u5B57\u5DF2\u63D0\u4EA4\uFF1A\u300C" + name + "\u300D\u8FDB\u5165\u6E38\u620F\u539F\u751F\u6027\u522B\u7A97\u53E3\u3002", false);
++                if (TownMode)
++                    ui.SetStatus("\u57CE\u9547\u540D\u5DF2\u63D0\u4EA4\uFF1A\u300C" + name + "\u300D\uFF08\u65E0\u6027\u522B\u7A97\uFF0C\u4E8B\u4EF6\u7EE7\u7EED\uFF09\u3002", false);
++                else
++                    ui.SetStatus(name.Length == 0
++                        ? "\u7A7A\u540D\u63D0\u4EA4\uFF1A\u9ED8\u8BA4\u540D\u8DDF\u968F\u6E38\u620F\u539F\u751F\u6027\u522B\u7A97\u53E3\u3002"
++                        : "\u540D\u5B57\u5DF2\u63D0\u4EA4\uFF1A\u300C" + name + "\u300D\u8FDB\u5165\u6E38\u620F\u539F\u751F\u6027\u522B\u7A97\u53E3\u3002", false);
+             }
+             LogPhase("submit", "\"" + name + "\"" +
+-                               (name.Length == 0 ? " (empty -> official default name follows the native gender window)" : "") +
+-                               " -> write name slots + native Circle on owari; overlay closes when the native gender window opens");
++                               (TownMode ? " (town mode: exactly 8 chars, no gender window)"
++                                         : (name.Length == 0 ? " (empty -> official default name follows the native gender window)" : "")) +
++                               " -> write " + NameSlots + " name slots + native Circle on owari; overlay closes when the native name window closes");
+         }
+ 
+         public static void RequestCancel()

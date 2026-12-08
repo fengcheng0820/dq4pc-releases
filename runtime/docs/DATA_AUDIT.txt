@@ -1,0 +1,85 @@
+## sidecar merge audit (v160 + speed A + units)
+
+v160: file=D:\dq4-kit\dq4-port\pcport\build\tmp\textfix-speed\deliver\rollback\cntext_inject_v160.bin size=1485766 recs=17981 cmap=2867 dsz=0 hdr_end=227264
+v161: file=D:\dq4-kit\dq4-port\pcport\build\tmp\textfix-speed\deliver\cntext_inject_v161.bin size=1485766 recs=17981 cmap=2867 dsz=0 hdr_end=227264
+units: file=D:\dq4-kit\dq4-port\pcport\build\tmp\textfix-records\deliver\data\cntext_inject_units_optional.bin size=1485766 recs=17981 cmap=2867 dsz=0 hdr_end=227264
+
+speed v160->v161 changed records: 2
+  48B067AB blk=48B idx=067AB len 23->23  '\u3000消息{FF02}\u3000速度{FF02}\u3000变更' -> '\u3000更改{FF02}\u3000消息{FF02}\u3000速度'
+  48C07BB1 blk=48C idx=07BB1 len 9->9  '显示速度' -> '消息速度'
+units v160->units changed records: 2
+  47E0036F blk=47E idx=0036F len 3->3  '回' -> '次'
+  47E00394 blk=47E idx=00394 len 5->5  '时间' -> '小时'
+
+wrote D:\dq4-kit\dq4-port\pcport\build\tmp\textfix-merge\work\cntext_inject_merged.bin (1485766 B, 4 record copies, 40 record bytes)
+merged vs v161 changed records: 2 ['47E0036F', '47E00394']
+merged vs v160 changed records: 4 ['47E0036F', '47E00394', '48B067AB', '48C07BB1']
+byte diff merged vs v161: 6 bytes @ ['0x160318', '0x160319', '0x160326', '0x160327', '0x160328', '0x160329']
+byte diff merged vs v160: 22 bytes @ ['0x160318', '0x160319', '0x160326', '0x160327', '0x160328', '0x160329', '0x16437D', '0x16437E', '0x16437F', '0x164380', '0x164385', '0x164386', '0x164387', '0x164388', '0x16438D', '0x16438E', '0x16438F', '0x164390', '0x167F2D', '0x167F2E', '0x167F2F', '0x167F30']
+
+rec233 48B06799: v160='\u3000是' merged='\u3000是' identical_bytes=True
+
+final four edited records:
+  48B067AB = '\u3000更改{FF02}\u3000消息{FF02}\u3000速度'
+  48C07BB1 = '消息速度'
+  47E0036F = '次'
+  47E00394 = '小时'
+
+OK: recs=17981 cmap=2867 size=1485766; 4 records edited; spans non-overlapping
+
+
+## source/data patch audit (settings.cs + fontdb/font1)
+
+settings.cs: changed lines = 2
+  line 1977: len 116 -> 116
+  line 2081: len 116 -> 116
+panel 8x14 CJK: 219 glyphs; panel 12x13 CJK: 219 glyphs
+8x14 glyphs changed: ['U+6E38']
+12x13 glyphs changed: ['U+6E38']
+8x14 游 rows before: 00 00 25 EE 14 E5 8E 4C 4C EE 4E 4E 6B 00
+8x14 游 rows after : 00 04 21 EE 14 E5 8E 4C 4C EE 4E 4E 6B 00
+12x13 游 rows before: 000 089 7BE 048 789 43A 228 228 7AA 22A 22A 335 000
+12x13 游 rows after : 008 081 7BE 048 789 43A 228 228 7AA 22A 22A 335 000
+8x14 ink bits: 45 -> 45
+8x14 游 bitmap after:
+  row00 00000000
+  row01 00100000
+  row02 10000100
+  row03 01110111
+  row04 00101000
+  row05 10100111
+  row06 01110001
+  row07 00110010
+  row08 00110010
+  row09 01110111
+  row10 01110010
+  row11 01110010
+  row12 11010110
+  row13 00000000
+fontdb_font2.bin: 3 B differ (size 1197177, same=True) offsets=['928632', '928633', '928634']
+font1_8x14.bin: 2 B differ (size 51666, same=True) offsets=['44807', '44808']
+font2 patch bytes @928632: cc1c85 -> 18734c
+font1 patch bytes @44807: 0025 -> 0421
+font2db 游: idx=14315 off=928632 len=35 12x13
+font1db 游: idx=2379 off=44806 8x14 bpp=1
+cross-check PASS: panel 12x13 U+6E38 == fontdb D3CE glyph (rows 13)
+8x14 panel vs font1 sidecar: rows differing = [3, 5, 9] (before fix [3, 5, 9]) -- pre-existing, unchanged
+cross-check PASS: panel 8x14 U+6E38 rows 0..2 == font1 D3CE glyph (fix area); other rows keep their pre-existing panel/sidecar difference.
+
+12x13 游 bitmap after:
+  000100000000
+  100000010000
+  011111011110
+  000100100000
+  100100011110
+  010111000010
+  000101000100
+  000101000100
+  010101011110
+  010101000100
+  010101000100
+  101011001100
+  000000000000
+
+OK: settings.cs two base64 tables changed only U+6E38 (12x13: 2 bits, 8x14: 2 bits);
+    delivered fontdb/font1 files differ only 3/2 bytes and decode to the same new glyph.

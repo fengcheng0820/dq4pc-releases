@@ -1,0 +1,1248 @@
+--- a/nameinput.cs
++++ b/nameinput.cs
+@@ -1149,7 +1149,7 @@
+         readonly List<int> pageRow1 = new List<int>();      // candidates placed in the first row
+         readonly List<int> pageTotal = new List<int>();     // candidates placed on the page (2 rows)
+         public string PinyinBuf = "";
+-        public int Page, Sel, Focus, ActionSel;
++        public int Page, Sel, Focus;
+         // ---------------- input language (CN pinyin / EN full-width Latin / JP gojuon) ----------------
+         // The language only selects the INPUT METHOD; the name buffer encoding is decided per
+         // character (CN hanzi -> CN sidecar code, kana / full-width Latin -> native SJIS code), so
+@@ -1163,7 +1163,6 @@
+         public string LanguageLabel { get { return LangName[Language]; } }
+         public string Status = "";
+         public bool StatusWarn;
+-        public int StatusIcon = -1;        // optional leading pad icon for the status line
+         public bool HelpOpen, ErrorOpen, Confirmed, WantExit;
+         public string ErrorName = "";
+ 
+@@ -1174,8 +1173,6 @@
+         // self-drawn gender row and no self-drawn "record to memory card" prompt any more.
+         public bool InGame;                 // set by NameInputNative -> in-game submit/hand-over flow
+         public bool Submitting;             // submit handshake running: ignore further overlay input
+-
+-        public static readonly string[] ActionNames = { "\u786E\u5B9A", "\u5220\u9664", "\u5B98\u65B9\u540D", "\u5E2E\u52A9", "\u8FD4\u56DE" };
+ 
+         // Real game name-entry screen layout (measured on build\tmp\lead\nameA\frame_04450.png):
+         //   list    x=16..127 y=16..55  (adventure-book list window behind; bottom hidden by main)
+@@ -1190,23 +1187,22 @@
+         public const int CandidateRowWidth = 220;  // 10 single-char cells x 22px
+ 
+         // Unified content box of the big window interior: x in [ContentX0, ContentX1) = 220 px wide.
+-        // Every content row uses: cursor column at RowCursorX (8 px) + 2 px gap, content from RowContentX.
++        // Every content row is laid out inside this box and horizontally centred.
+         public const int ContentX0 = 18, ContentX1 = 238;
+         public const int ContentWidth = ContentX1 - ContentX0;
+-        public const int RowCursorX = 18, RowContentX = 28;
+-        public const int ActionRowY = 145;
+-        public int ActionColumns { get { return 5; } }
+-        public int ActionColumnWidth { get { return (ContentX1 - RowContentX) / ActionColumns; } }
+-        public int ActionCellX(int i) { return RowContentX + i * ActionColumnWidth; }
+ 
+         // ---------------- gamepad on-screen virtual keyboard ----------------
+         // The gamepad mode is a SEPARATE layout (own panel, own hint rows, native window skin /
+-        // pixel font / selection band): QWERTY + digits + space/backspace/clear/confirm for CN/EN,
+-        // gojuon pages + command row for JP.  The D-Pad moves the key cursor, confirm (A/circle)
+-        // types the focused key, cancel (B/cross) is backspace, Start submits, LB/RB page the
+-        // candidate row (CN) / the kana pages (JP).  The physical-keyboard mode never draws it.
++        // pixel font / selection band): QWERTY + space/backspace/clear/confirm for CN/EN, gojuon
++        // pages + command row for JP.  The D-Pad moves the key cursor, confirm (A/circle) types the
++        // focused key, cancel (B/cross) is backspace, Start submits, LB/RB page the candidate row
++        // (CN) / the kana pages (JP).  The physical-keyboard mode never draws it.
++        //
++        // Cleanup: the CN grid used to start with a digit row, but in CN pad mode a digit only
++        // appends "1".."0" to the pinyin buffer (never a valid pinyin -> no candidates), i.e. the
++        // whole row was a no-op that produced an error status.  The JP command row also had
++        // PREV/NEXT cells duplicating the L/R buttons that the hint row already shows.
+         static readonly string[][] PadKeysCn = new string[][] {
+-            new string[] { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" },
+             new string[] { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P" },
+             new string[] { "A", "S", "D", "F", "G", "H", "J", "K", "L" },
+             new string[] { "Z", "X", "C", "V", "B", "N", "M", "SPACE", "BACK" },
+@@ -1225,7 +1221,7 @@
+             new string[] { "\u3055", "\u3057", "\u3059", "\u305B", "\u305D" },
+             new string[] { "\u305F", "\u3061", "\u3064", "\u3066", "\u3068" },
+             new string[] { "\u306A", "\u306B", "\u306C", "\u306D", "\u306E" },
+-            new string[] { "PREV", "NEXT", "SPACE", "BACK", "CLEAR", "OK" }
++            new string[] { "SPACE", "BACK", "CLEAR", "OK" }
+         };
+         static readonly string[][] PadKeysJp1 = new string[][] {
+             new string[] { "\u306F", "\u3072", "\u3075", "\u3078", "\u307B" },
+@@ -1233,7 +1229,7 @@
+             new string[] { "\u3084", "", "\u3086", "", "\u3088" },
+             new string[] { "\u3089", "\u308A", "\u308B", "\u308C", "\u308D" },
+             new string[] { "\u308F", "\u3092", "\u3093", "\u30FC", "" },
+-            new string[] { "PREV", "NEXT", "SPACE", "BACK", "CLEAR", "OK" }
++            new string[] { "SPACE", "BACK", "CLEAR", "OK" }
+         };
+         static readonly string[][] PadKeysJp2 = new string[][] {
+             new string[] { "\u304C", "\u304E", "\u3050", "\u3052", "\u3054" },
+@@ -1241,7 +1237,7 @@
+             new string[] { "\u3060", "\u3062", "\u3065", "\u3067", "\u3069" },
+             new string[] { "\u3070", "\u3073", "\u3076", "\u3079", "\u307C" },
+             new string[] { "\u3071", "\u3074", "\u3077", "\u307A", "\u307D" },
+-            new string[] { "PREV", "NEXT", "SPACE", "BACK", "CLEAR", "OK" }
++            new string[] { "SPACE", "BACK", "CLEAR", "OK" }
+         };
+         static readonly string[][] PadKeysJp3 = new string[][] {
+             new string[] { "\u3041", "\u3043", "\u3045", "\u3047", "\u3049" },
+@@ -1249,7 +1245,7 @@
+             new string[] { "\u30FC", "\u3000", "", "", "" },
+             new string[] { "", "", "", "", "" },
+             new string[] { "", "", "", "", "" },
+-            new string[] { "PREV", "NEXT", "SPACE", "BACK", "CLEAR", "OK" }
++            new string[] { "SPACE", "BACK", "CLEAR", "OK" }
+         };
+         public const int PadKeyRowMax = 6;
+         public string[][] PadGrid
+@@ -1271,19 +1267,20 @@
+         }
+         public int PadKeyRows { get { return PadGrid.Length; } }
+         public string[] PadKeyRow(int row) { return PadGrid[row]; }
++        // ---------------- gamepad hint rows (cleanup: only entries that really work) ----------------
++        // Row 1 = the four always-available pad buttons.  Row 2 = context actions that actually do
++        // something in the current language / name mode (page, official name, help, language).
++        // Removed here (they had no effect or pointed at the wrong button):
++        //   * EN "[Select] 空格" / "[Square] 大小写" / "[Select] 清空" (Select = ESC, Square = official fill)
++        //   * JP duplicate 翻页 (row1) + 前页/次页 (row2) and "[Select] 清空"
++        //   * 官方名 in town / EN / JP where FillOfficial() is rejected
+         static readonly string[] PadHintTexts = { "\u79FB\u52A8", "\u8F93\u5165 / \u9009\u5B57",
+-                                                  "\u9000\u683C", "\u63D0\u4EA4", "\u4E0A / \u4E0B\u9875" };
+-        static readonly int[] PadHintIcons = { PI_DPad, PI_Confirm, PI_Cancel, PI_Start, PI_L };
+-        static readonly string[] PadHintTexts2 = { "\u4E0A\u9875", "\u4E0B\u9875", "\u5E2E\u52A9", "\u5B98\u65B9\u540D" };
+-        static readonly int[] PadHintIcons2 = { PI_L, PI_R, PI_Help, PI_Square };
+-        static readonly string[] PadEnHint1 = { "\u79FB\u52A8", "\u8F93\u5165", "\u7A7A\u683C", "\u9000\u683C", "\u63D0\u4EA4" };
+-        static readonly int[] PadEnHint1Icons = { PI_DPad, PI_Confirm, PI_Select, PI_Cancel, PI_Start };
+-        static readonly string[] PadEnHint2 = { "\u5927\u5C0F\u5199", "\u6E05\u7A7A", "\u5E2E\u52A9", "\u8BED\u8A00(\u6807\u7B7E\u884C\u5DE6\u53F3)" };
+-        static readonly int[] PadEnHint2Icons = { PI_Square, PI_Select, PI_Help, PI_DPadH };
+-        static readonly string[] PadJpHint1 = { "\u79FB\u52A8", "\u8F93\u5165\u5047\u540D", "\u9000\u683C", "\u63D0\u4EA4", "\u7FFB\u9875" };
+-        static readonly int[] PadJpHint1Icons = { PI_DPad, PI_Confirm, PI_Cancel, PI_Start, PI_L };
+-        static readonly string[] PadJpHint2 = { "\u524D\u9875", "\u6B21\u9875", "\u6E05\u7A7A", "\u5E2E\u52A9", "\u8BED\u8A00" };
+-        static readonly int[] PadJpHint2Icons = { PI_L, PI_R, PI_Select, PI_Help, PI_DPadH };
++                                                  "\u9000\u683C", "\u63D0\u4EA4" };
++        static readonly int[] PadHintIcons = { PI_DPad, PI_Confirm, PI_Cancel, PI_Start };
++        static readonly string[] PadEnHint1 = { "\u79FB\u52A8", "\u8F93\u5165", "\u9000\u683C", "\u63D0\u4EA4" };
++        static readonly int[] PadEnHint1Icons = { PI_DPad, PI_Confirm, PI_Cancel, PI_Start };
++        static readonly string[] PadJpHint1 = { "\u79FB\u52A8", "\u8F93\u5165\u5047\u540D", "\u9000\u683C", "\u63D0\u4EA4" };
++        static readonly int[] PadJpHint1Icons = { PI_DPad, PI_Confirm, PI_Cancel, PI_Start };
+         public string[] PadHintTextsNow
+         {
+             get { return Language == LangEn ? PadEnHint1 : (Language == LangJp ? PadJpHint1 : PadHintTexts); }
+@@ -1294,11 +1291,33 @@
+         }
+         public string[] PadHintTexts2Now
+         {
+-            get { return Language == LangEn ? PadEnHint2 : (Language == LangJp ? PadJpHint2 : PadHintTexts2); }
++            get { List<string> texts = new List<string>(); BuildPadHint2(null, texts); return texts.ToArray(); }
+         }
+         public int[] PadHintIcons2Now
+         {
+-            get { return Language == LangEn ? PadEnHint2Icons : (Language == LangJp ? PadJpHint2Icons : PadHintIcons2); }
++            get { List<int> icons = new List<int>(); BuildPadHint2(icons, null); return icons.ToArray(); }
++        }
++        void BuildPadHint2(List<int> icons, List<string> texts)
++        {
++            if (Language == LangJp)
++            {
++                AddHint(icons, texts, PI_L, "\u4E0A\u9875");
++                AddHint(icons, texts, PI_R, "\u4E0B\u9875");
++            }
++            else if (Language == LangCn && PageCount > 1)
++            {
++                AddHint(icons, texts, PI_L, "\u4E0A\u9875");
++                AddHint(icons, texts, PI_R, "\u4E0B\u9875");
++            }
++            if (Language == LangCn && !TownName)
++                AddHint(icons, texts, PI_Square, "\u5B98\u65B9\u540D");
++            AddHint(icons, texts, PI_Help, "\u5E2E\u52A9");
++            AddHint(icons, texts, PI_DPadH, "\u8BED\u8A00");
++        }
++        static void AddHint(List<int> icons, List<string> texts, int icon, string text)
++        {
++            if (icons != null) icons.Add(icon);
++            if (texts != null) texts.Add(text);
+         }
+         public int PadHintRowWidth2
+         {
+@@ -1308,20 +1327,85 @@
+         {
+             get { return HintRowWidth(PadHintTexts2Now, PadHintIcons2Now); }
+         }
+-        static readonly string KeyboardHint = "\u2191\u2193\u9009\u62E9  \u2190\u2192\u7FFB\u9875  Enter\u63D0\u4EA4  Tab\u6362\u680F  F1\u5E2E\u52A9";
+-        // pad help page labels/icons (exposed for self-test)
+-        static readonly string[] PadHelpLabels = { "\u79FB\u52A8\u5149\u6807", "\u8F93\u5165\u5B57\u6BCD\u5B57 / \u9009\u5B57",
+-                                                  "\u9000\u683C / \u5220\u9664", "\u63D0\u4EA4\u540D\u5B57",
+-                                                  "\u5019\u9009 / \u5047\u540D\u4E0A\u4E0B\u9875", "\u586B\u5165\u5B98\u65B9\u540D",
+-                                                  "\u6E05\u7A7A\u8F93\u5165\u7F13\u5B58", "\u6253\u5F00 / \u5173\u95ED\u5E2E\u52A9",
+-                                                  "\u8BED\u8A00\uFF1A\u6807\u7B7E\u884C\u5DE6\u53F3\u5207\u6362" };
+-        static readonly int[] PadHelpIcons = { PI_DPad, PI_Confirm, PI_Cancel, PI_Start, PI_L, PI_Square, PI_Select, PI_Help, PI_DPadH };
++
++        // ---------------- physical keyboard hint lines ----------------
++        // Line 1: movement / input / submit (+ official-name focus, CN hero only).
++        // Line 2: language / backspace / ESC role; replaced by the status message when one is set.
++        static readonly string KeyboardHintCn1 = "\u2191\u2193\u9009\u5B57  \u2190\u2192\u7FFB\u9875  Enter\u63D0\u4EA4  F1\u5E2E\u52A9";
++        static readonly string KeyboardHintCn2 = "Tab\u5B98\u65B9\u540D  F7\u8BED\u8A00  Backspace\u9000\u683C  ESC\u6E05\u62FC\u97F3";
++        static readonly string KeyboardHintEn1 = "Enter\u63D0\u4EA4  F1\u5E2E\u52A9";
++        static readonly string KeyboardHintEn2 = "F7\u8BED\u8A00  Backspace\u9000\u683C";
++        static readonly string KeyboardHintJp1 = "Enter\u63D0\u4EA4  F1\u5E2E\u52A9";
++        static readonly string KeyboardHintJp2 = "F7\u8BED\u8A00  Backspace\u9000\u683C  ESC\u8FD4\u56DE\u5047\u540D";
++        static readonly string KeyboardHintCn2Town = "F7\u8BED\u8A00  Backspace\u9000\u683C  ESC\u6E05\u62FC\u97F3";
++        public string KeyboardHint1Now
++        {
++            get
++            {
++                if (Language == LangEn) return KeyboardHintEn1;
++                if (Language == LangJp) return KeyboardHintJp1;
++                return KeyboardHintCn1;
++            }
++        }
++        public string KeyboardHint2Now
++        {
++            get
++            {
++                if (Language == LangEn) return KeyboardHintEn2;
++                if (Language == LangJp) return KeyboardHintJp2;
++                return TownName ? KeyboardHintCn2Town : KeyboardHintCn2;
++            }
++        }
++        public string KeyboardHintNow { get { return KeyboardHint1Now; } }
++        // direct-input guidance shown in the (unused) candidate area of the keyboard layout
++        public string DirectInputNote
++        {
++            get
++            {
++                if (Language == LangEn)
++                    return "a-z \u76F4\u63A5\u8F93\u5165\u5168\u89D2\u5B57\u6BCD\uFF08CapsLock \u5207\u6362\u5927\u5C0F\u5199\uFF09";
++                if (Language == LangJp)
++                    return "a-z \u7F57\u9A6C\u5B57\u2192\u5047\u540D\uFF08\u4F8B ka\u2192\u304B\u3001nn\u2192\u3093\uFF09";
++                return "";
++            }
++        }
++
++        // ---------------- pad help page (built from the real bindings of the current state) ----------------
++        public string[] PadHelpLabelsNow
++        {
++            get { List<string> t = new List<string>(); BuildPadHelp(null, t); return t.ToArray(); }
++        }
++        public int[] PadHelpIconsNow
++        {
++            get { List<int> i = new List<int>(); BuildPadHelp(i, null); return i.ToArray(); }
++        }
++        void BuildPadHelp(List<int> icons, List<string> texts)
++        {
++            AddHint(icons, texts, PI_DPad, "\u79FB\u52A8\u5149\u6807");
++            AddHint(icons, texts, PI_Confirm, Language == LangJp ? "\u8F93\u5165\u5047\u540D / \u9009\u5B57" : "\u8F93\u5165\u5B57\u6BCD / \u9009\u5B57");
++            AddHint(icons, texts, PI_Cancel, "\u9000\u683C / \u5220\u9664");
++            AddHint(icons, texts, PI_Start, "\u63D0\u4EA4\u540D\u5B57");
++            if (Language == LangJp || (Language == LangCn && PageCount > 1))
++            {
++                AddHint(icons, texts, PI_L, "\u4E0A\u4E00\u9875");
++                AddHint(icons, texts, PI_R, "\u4E0B\u4E00\u9875");
++            }
++            if (Language == LangCn && !TownName)
++                AddHint(icons, texts, PI_Square, "\u586B\u5165\u5B98\u65B9\u540D");
++            AddHint(icons, texts, PI_Help, "\u6253\u5F00 / \u5173\u95ED\u5E2E\u52A9");
++            AddHint(icons, texts, PI_DPadH, "\u8BED\u8A00\uFF1A\u6807\u7B7E\u884C\u5DE6\u53F3\u5207\u6362");
++            if (Language == LangJp)
++                AddHint(icons, texts, PI_Select, "\u8FD4\u56DE\u539F\u751F\u5047\u540D\u8F93\u5165");
++        }
++        public string PadHelpAllText { get { return string.Join("|", PadHelpLabelsNow); } }
+         public int PadHintIcon0 { get { return PadHintIcons[0]; } }
+         public string PadHintText0 { get { return PadHintTexts[0]; } }
+-        public string PadHelpAllText { get { return string.Join("|", PadHelpLabels); } }
+         public int PadHintRowWidth { get { return HintRowWidth(PadHintTexts, PadHintIcons); } }
+-        public int PadHintRow2Width { get { return HintRowWidth(PadHintTexts2, PadHintIcons2); } }
+-        public int KeyboardHintWidth { get { return Measure(KeyboardHintNow); } }
++        public int PadHintRow2Width { get { return HintRowWidth(PadHintTexts2Now, PadHintIcons2Now); } }
++        public int KeyboardHintWidth
++        {
++            get { return Math.Max(Measure(KeyboardHint1Now), Measure(KeyboardHint2Now)); }
++        }
+         int HintRowWidth(string[] texts, int[] icons)
+         {
+             int w = 0;
+@@ -1333,8 +1417,6 @@
+             }
+             return w;
+         }
+-
+-        public bool StatusIsLong { get { return Status.Length > 0 && Measure(Status) > ContentWidth; } }
+ 
+         // base image = reconstructed background + the game's own window chrome (text-free)
+         NameCanvas baseCanvas;
+@@ -1362,11 +1444,25 @@
+         // gamepad virtual-keyboard cursor (row/column inside PadKeys) + focus zone
+         public int PadRow, PadCol;
+         public const int FZoneKb = 0, FZoneCands = 1, FZoneLang = 2;
+-        public const int KZoneCands = 0, KZoneOfficial = 1, KZoneActions = 2;
++        public const int KZoneCands = 0, KZoneOfficial = 1;
+         // pad panel geometry (separate layout; public for the self-test)
+         public const int PadWinX = 6, PadWinY = 5, PadWinW = 244, PadWinH = 230;
+         public const int PadContentX0 = 16, PadContentX1 = 240;
+         public const int PadKbY0 = 96, PadKbRowH = 16, PadCandidateY = 78;
++        // Adaptive row pitch: the CN grid has 4 rows, EN 5, JP 6; a fixed 16 px pitch left a
++        // large empty band under the short grids.  The pitch stretches (max 22 px) so every
++        // language keeps its hint rows on the native footer line of the panel.
++        public int PadKeyPitch
++        {
++            get
++            {
++                int rows = PadKeyRows;
++                if (rows <= 0) return 16;
++                int avail = PadWinY + PadWinH - 34 - PadKbY0 - 3;   // 102 px above the footer
++                int pitch = avail / rows;
++                return pitch > 22 ? 22 : (pitch < 15 ? 15 : pitch);
++            }
++        }
+         public const int PadTitleY = 8, PadLangTabY = 22, PadPreviewY = 42, PadInfoY = 60;
+         public int KbRowLen(int row) { return row >= 0 && row < PadKeyRows ? PadGrid[row].Length : 0; }
+         public string PadKey { get { return KbKeyAt(PadRow, PadCol); } }
+@@ -1388,10 +1484,15 @@
+                 case "OK": return "\u786E\u5B9A";
+                 case "HELP": return "\u5E2E\u52A9";
+                 case "CAPS": return "\u5927\u5C0F\u5199";
+-                case "PREV": return "\u524D\u9875";
+-                case "NEXT": return "\u6B21\u9875";
+                 default: return key;
+             }
++        }
++        // Language-aware key label: in CN the SPACE cell commits the highlighted candidate (there
++        // are no spaces in a pinyin name), so "空格" would be a wrong label -- EN/JP keep 空格.
++        public string PadKeyLabelNow(string key)
++        {
++            if (key == "SPACE" && Language == LangCn) return "\u9009\u5B57";
++            return PadKeyLabel(key);
+         }
+         // every key row is centred in the 220 px content box; key widths adapt to the row length
+         public int PadKeyWidth(int row, int col)
+@@ -1410,7 +1511,7 @@
+             switch (key)
+             {
+                 case "SPACE": case "BACK": case "CLEAR": case "OK": case "HELP":
+-                case "CAPS": case "PREV": case "NEXT":
++                case "CAPS":
+                     return true;
+             }
+             return false;
+@@ -1441,15 +1542,6 @@
+             {
+                 if (!IsPad) return "\u952E\u76D8\u00B7" + LangShort[Language];
+                 return "\u624B\u67C4\u00B7" + PadStyleShort + "\u00B7" + LangShort[Language];
+-            }
+-        }
+-        public string KeyboardHintNow
+-        {
+-            get
+-            {
+-                if (Language == LangEn) return "a-z \u8F93\u5165  CapsLock \u5927\u5C0F\u5199  Enter \u63D0\u4EA4  F7 \u8BED\u8A00";
+-                if (Language == LangJp) return "a-z \u7F57\u9A6C\u5B57\u2192\u5047\u540D  Enter \u63D0\u4EA4  F7 \u8BED\u8A00";
+-                return KeyboardHint;
+             }
+         }
+ 
+@@ -1560,15 +1652,13 @@
+             Cands.Clear();
+             NameChars.Clear();
+             PinyinBuf = "";
+-            Page = 0; Sel = 0; Focus = 0; ActionSel = 0;
++            Page = 0; Sel = 0; Focus = 0;
+             Mode = ModeKeyboard;
+             PadRow = 0; PadCol = 0;
+             Language = LangCn;
+             EnUpper = false;
+             KanaPage = 0;
+-            Status = TownName
+-                ? "\u62FC\u97F3\u9009\u5B57\uFF1A\u57CE\u9547\u540D\u9700\u8981\u6B63\u597D " + MaxNameChars + " \u5B57\uFF1BStart/Enter \u63D0\u4EA4\u3002"
+-                : "\u62FC\u97F3\u9009\u5B57\uFF0C\u6700\u591A " + MaxNameChars + " \u5B57\uFF1BStart/Enter \u63D0\u4EA4\u3002";
++            Status = "";
+             StatusWarn = false;
+             HelpOpen = false; ErrorOpen = false; Confirmed = false; WantExit = false;
+             ErrorName = "";
+@@ -1579,6 +1669,8 @@
+         // Switch the UI mode.  The two modes use SEPARATE layouts: the keyboard mode keeps the
+         // physical-keyboard input screen (no virtual keyboard is drawn), the gamepad mode shows the
+         // on-screen virtual keyboard.  Any pad event switches to gamepad, any keyboard event back.
++        // (No status message: the layout itself shows the mode and the hint rows already spell out
++        // the keys, so the old "switched to ..." narration only pushed the hints off screen.)
+         public void SetMode(int mode)
+         {
+             if (mode == Mode) return;
+@@ -1588,10 +1680,6 @@
+             Page = 0;
+             PadRow = 0; PadCol = 0;
+             Rebuild();
+-            if (mode == ModeGamepad)
+-                SetStatusIcon("\u624B\u67C4\u865A\u62DF\u952E\u76D8\uFF1A\u65B9\u5411\u952E\u79FB\u52A8\uFF0C\u786E\u8BA4\u952E\u8F93\u5165\uFF0CStart \u63D0\u4EA4\u3002", PI_DPad, false);
+-            else
+-                SetStatus("\u5DF2\u5207\u6362\u5230\u952E\u76D8\u6A21\u5F0F\uFF1Aa-z \u8F93\u5165\u62FC\u97F3\u3002", false);
+         }
+ 
+         public string CurrentName { get { return string.Concat(NameChars.ToArray()); } }
+@@ -1686,30 +1774,38 @@
+                 // empty input: both official names are offered in data order (male \u7D22\u7F57 first);
+                 // the default name actually used for an empty submission is decided by the game's
+                 // native gender window after submit (see NameInputNative.RequestSubmit).
+-                for (int i = 0; i < Data.Officials.Count; i++)
+-                {
+-                    NameCandidate c = new NameCandidate();
+-                    c.Text = Data.Officials[i].Name;
+-                    c.Tag = Data.Officials[i].Tag;
+-                    c.Official = true;
+-                    c.Gender = Data.Officials[i].Gender;
+-                    Cands.Add(c);
+-                }
+-            }
+-            else
+-            {
+-                // exact full-name candidates (official names) go first
+-                for (int i = 0; i < Data.Officials.Count; i++)
+-                {
+-                    NameOfficial o = Data.Officials[i];
+-                    if (string.CompareOrdinal(o.Pinyin, PinyinBuf) == 0)
++                // Town names have no official name (FillOfficial() rejects them), so the hero
++                // official names must not be offered as town-name candidates.
++                if (!TownName)
++                {
++                    for (int i = 0; i < Data.Officials.Count; i++)
+                     {
+                         NameCandidate c = new NameCandidate();
+-                        c.Text = o.Name;
+-                        c.Tag = o.Tag;
++                        c.Text = Data.Officials[i].Name;
++                        c.Tag = Data.Officials[i].Tag;
+                         c.Official = true;
+-                        c.Gender = o.Gender;
++                        c.Gender = Data.Officials[i].Gender;
+                         Cands.Add(c);
++                    }
++                }
++            }
++            else
++            {
++                // exact full-name candidates (official names) go first; towns have none
++                if (!TownName)
++                {
++                    for (int i = 0; i < Data.Officials.Count; i++)
++                    {
++                        NameOfficial o = Data.Officials[i];
++                        if (string.CompareOrdinal(o.Pinyin, PinyinBuf) == 0)
++                        {
++                            NameCandidate c = new NameCandidate();
++                            c.Text = o.Name;
++                            c.Tag = o.Tag;
++                            c.Official = true;
++                            c.Gender = o.Gender;
++                            Cands.Add(c);
++                        }
+                     }
+                 }
+                 string chars;
+@@ -1741,8 +1837,7 @@
+             Sel = 0; Page = 0;
+             if (IsPad) { Focus = FZoneKb; PadRow = 0; PadCol = 0; }
+             else Focus = KZoneCands;
+-            SetStatus("\u5DF2\u5207\u6362\u8F93\u5165\u8BED\u8A00\uFF1A" + LanguageLabel +
+-                      "\u3002\u5B57\u7B26\u7F16\u7801\u6309\u5355\u5B57\u7C7B\u578B\uFF0C\u4E0D\u4F1A\u4E32\u7801\u3002", false);
++            // no status: the tab row highlight / title already shows the new input language
+         }
+ 
+         public void SetLanguage(int lang)
+@@ -1760,7 +1855,7 @@
+             if (NameChars.Count >= MaxNameChars)
+             {
+                 // slots full: park the cursor on the confirm key (pad: the OK key of the current grid)
+-                if (IsPad) ParkOnKey("OK"); else { Focus = KZoneActions; ActionSel = 0; }
++                if (IsPad) ParkOnKey("OK"); else Focus = KZoneCands;
+             }
+             return true;
+         }
+@@ -1857,7 +1952,7 @@
+             else SetStatus("", false);
+             if (NameChars.Count >= MaxNameChars && PinyinBuf.Length == 0)
+             {
+-                if (IsPad) ParkOnKey("OK"); else { Focus = KZoneActions; ActionSel = 0; }
++                if (IsPad) ParkOnKey("OK"); else Focus = KZoneCands;
+             }
+         }
+ 
+@@ -1924,27 +2019,32 @@
+             if (k == Keys.Enter) { KeyAccept(); return true; }
+             if (k == Keys.Up)
+             {
+-                if (Focus == KZoneCands) MoveSel(-1); else Focus = (Focus + 2) % 3;
++                if (Focus == KZoneCands) MoveSel(-1);
+                 return true;
+             }
+             if (k == Keys.Down)
+             {
+-                if (Focus == KZoneCands) MoveSel(1); else Focus = (Focus + 1) % 3;
++                if (Focus == KZoneCands) MoveSel(1);
+                 return true;
+             }
+             if (k == Keys.Left)
+             {
+                 if (Focus == KZoneCands) ChangePage(-1);
+-                else if (Focus == KZoneActions) MoveAction(-1);
+                 return true;
+             }
+             if (k == Keys.Right)
+             {
+                 if (Focus == KZoneCands) ChangePage(1);
+-                else if (Focus == KZoneActions) MoveAction(1);
+                 return true;
+             }
+-            if (k == Keys.Tab) { Focus = (Focus + 1) % 3; return true; }
++            // Tab: candidates <-> official-name row (CN hero only; the row is not shown / not
++            // usable in EN, JP and town modes, so Tab stays inert there instead of focusing air)
++            if (k == Keys.Tab)
++            {
++                if (Language == LangCn && !TownName)
++                    Focus = Focus == KZoneCands ? KZoneOfficial : KZoneCands;
++                return true;
++            }
+             if (k == Keys.Back) { DoBackspace(); return true; }
+             if (k == Keys.Escape) { DoEscape(); return true; }
+             return true;
+@@ -1987,32 +2087,18 @@
+ 
+         // Keyboard Enter / Space are the "Start" submit keys.  While pinyin is being composed
+         // Enter first commits the highlighted candidate (unchanged); with an empty composition it
+-        // submits the name.  On the official-name / action rows Enter performs that row's action.
++        // submits the name.  On the official-name row Enter fills the official name.
+         void KeyAccept()
+         {
+             if (Language == LangCn)
+             {
+                 if (PinyinBuf.Length > 0) { Commit(); return; }
+                 if (Focus == KZoneOfficial) { FillOfficial(); return; }
+-                if (Focus == KZoneActions) { ActivateAction(); return; }
+                 ValidateName();
+                 return;
+             }
+             if (Language == LangJp && !FlushRomaji()) return;
+-            if (Focus == KZoneActions) { ActivateAction(); return; }
+             ValidateName();
+-        }
+-
+-        void ActivateAction()
+-        {
+-            switch (ActionSel)
+-            {
+-                case 0: ValidateName(); break;
+-                case 1: DoBackspace(); break;
+-                case 2: FillOfficial(); break;
+-                case 3: HelpOpen = true; break;
+-                case 4: WantExit = true; SetStatus("\u8FD4\u56DE\uFF08\u539F\u578B\u4E0D\u8FDB\u5165\u6E38\u620F\uFF09\u3002", false); break;
+-            }
+         }
+ 
+         // LB/RB: CN/EN page the candidate list, JP pages the gojuon grid
+@@ -2023,14 +2109,11 @@
+                 KanaPage = (KanaPage + delta + 4) % 4;
+                 Focus = FZoneKb;
+                 PadRow = 0; PadCol = 0;
+-                SetStatus("\u4E94\u5341\u97F3\u7B2C " + (KanaPage + 1) + "/4 \u9875\u3002", false);
++                // page number is already shown in the info row: no status message (it would hide
++                // the hint row and duplicate the "五十音 x/4" display)
+                 return;
+             }
+-            if (Language == LangEn)
+-            {
+-                SetStatus("\u82F1\u6587\u6A21\u5F0F\u6CA1\u6709\u5019\u9009\u9875\uFF08\u76F4\u63A5\u8F93\u5165\uFF09\u3002", false);
+-                return;
+-            }
++            if (Language == LangEn) return;      // EN is direct input: there is no candidate page
+             ChangePage(delta);
+             if (Focus == FZoneCands) Sel = 0;
+         }
+@@ -2097,8 +2180,6 @@
+                 case "OK": ValidateName(); return;
+                 case "HELP": HelpOpen = true; return;
+                 case "CAPS": EnUpper = !EnUpper; SetStatus("\u82F1\u6587\u5927\u5C0F\u5199\uFF1A" + (EnUpper ? "\u5927\u5199" : "\u5C0F\u5199") + "\u3002", false); return;
+-                case "PREV": PadPage(-1); return;
+-                case "NEXT": PadPage(1); return;
+             }
+             if (key.Length != 1 && !(key.Length == 1)) { SetStatus("", false); return; }
+             if (key.Length == 1)
+@@ -2139,14 +2220,6 @@
+         {
+             Status = s;
+             StatusWarn = warn;
+-            StatusIcon = -1;
+-        }
+-
+-        void SetStatusIcon(string s, int icon, bool warn)
+-        {
+-            Status = s;
+-            StatusWarn = warn;
+-            StatusIcon = icon;
+         }
+ 
+         void SelectDigit(int d)
+@@ -2180,11 +2253,6 @@
+             if (PageCount <= 1) return;
+             Page = (Page + delta + PageCount) % PageCount;
+             Sel = 0;
+-        }
+-
+-        void MoveAction(int delta)
+-        {
+-            ActionSel = (ActionSel + delta + ActionNames.Length) % ActionNames.Length;
+         }
+ 
+         void Commit()
+@@ -2203,8 +2271,7 @@
+             Sel = 0; Page = 0;
+             if (NameChars.Count >= MaxNameChars)
+             {
+-                if (IsPad) { Focus = FZoneKb; PadRow = 4; PadCol = 1; }
+-                else { Focus = KZoneActions; ActionSel = 0; }
++                if (IsPad) ParkOnKey("OK"); else Focus = KZoneCands;
+                 SetStatus("\u540D\u5B57\u5DF2\u6EE1 " + MaxNameChars + " \u5B57\uFF0C\u6309" + (IsPad ? "\u786E\u5B9A / Start \u63D0\u4EA4\u3002" : " Enter \u63D0\u4EA4\u3002"), false);
+             }
+         }
+@@ -2238,7 +2305,7 @@
+                 return;
+             }
+             WantExit = true;
+-            SetStatus("\u8FD4\u56DE\uFF08\u539F\u578B\u4E0D\u8FDB\u5165\u6E38\u620F\uFF09\u3002", false);
++            SetStatus("\u8FD4\u56DE\u3002", false);
+         }
+ 
+         // Submit the current name (Start / Enter / the \u786E\u5B9A action).
+@@ -2473,12 +2540,14 @@
+             return "";
+         }
+ 
+-        // Top-left list window: official-name quick fill.  The self-drawn gender row is gone: the
+-        // player chooses the gender in the game's own native gender window after submitting.
+-        // Immigrant-town naming has no official name and no gender window -> row hidden.
++        // Top-left list window: official-name quick fill (the single keyboard affordance for the
++        // official name; Tab moves the focus here, Enter fills it).  Shown only where the fill
++        // actually works -- CN hero naming.  Town naming has no official name, and FillOfficial()
++        // is rejected in EN/JP, so the row (and the Tab target) is hidden there instead of showing
++        // a key that only produces an error status.
+         void DrawList(NameCanvas c)
+         {
+-            if (TownName) return;
++            if (TownName || Language != LangCn) return;
+             int y2 = 40;
+             bool f2 = (!IsPad) && Focus == KZoneOfficial;
+             if (f2) c.BlendRect(20, y2 - 2, 86, 17, (70 << 24) | (210 << 16) | (225 << 8) | 215);
+@@ -2530,33 +2599,57 @@
+ 
+         void DrawMain(NameCanvas c)
+         {
+-            // title row (inside the game big window's title bar) + current input mode badge
+-            TextCenter(c, 128, 59, (TownName ? "\u57CE\u9547\u540D\u8F93\u5165\uFF08" : "\u540D\u5B57\u8F93\u5165\uFF08") + LanguageLabel + "\uFF09", ColText);
+-            TextRight(c, ContentX1, 59, ModeBadge, IsPad ? ColGold : ColDim);
+-
+-            // pinyin row
++            // title row: name mode + input language.  No separate mode badge: the keyboard layout
++            // never draws a virtual keyboard, and the old "键盘·中" badge only repeated the title.
++            string title = TownName ? "\u57CE\u9547\u540D\u8F93\u5165" : "\u540D\u5B57\u8F93\u5165";
++            TextCenter(c, 128, 59, title + "\uFF08" + LanguageLabel + (TownName ? "\u00B78\u5B57" : "") + "\uFF09", ColText);
++
++            // input row: only the languages that really use a composition buffer get the box
+             int y = 78;
+-            Text(c, ContentX0, y, "\u62FC\u97F3", ColDim);
+-            c.FillRect(56, y - 3, 104, 19, ColBox);
+-            c.FillRect(56, y - 3, 104, 1, ColBoxBorder);
+-            c.FillRect(56, y + 15, 104, 1, ColBoxBorder);
+-            c.FillRect(56, y - 3, 1, 19, ColBoxBorder);
+-            c.FillRect(159, y - 3, 1, 19, ColBoxBorder);
+-            if (PinyinBuf.Length == 0) Text(c, 61, y, "\u8F93\u5165\u62FC\u97F3", ColDim);
++            if (Language == LangCn)
++            {
++                Text(c, ContentX0, y, "\u62FC\u97F3", ColDim);
++                DrawInputBox(c, 56, y, 104, PinyinBuf, "\u8F93\u5165\u62FC\u97F3");
++                if (PageCount > 1)
++                    TextRight(c, ContentX1, y, "\u7B2C " + (Page + 1) + "/" + PageCount + " \u9875", ColDim);
++            }
++            else if (Language == LangJp)
++            {
++                Text(c, ContentX0, y, "\u7F57\u9A6C\u5B57", ColDim);
++                DrawInputBox(c, 56, y, 104, PinyinBuf, "\u7F57\u9A6C\u5B57\u2192\u5047\u540D");
++            }
+             else
+             {
+-                Text(c, 61, y, PinyinBuf, ColText);
+-                int cx = 61 + Measure(PinyinBuf);
+-                c.FillRect(cx + 1, y, 1, 14, ColText);
+-            }
+-            TextRight(c, ContentX1, y, "\u7B2C " + (Page + 1) + "/" + PageCount + " \u9875", ColDim);
++                Text(c, ContentX0, y, "\u5B57\u6BCD", ColDim);
++                Text(c, 56, y, EnUpper ? "\u5927\u5199\uFF08CapsLock\uFF09" : "\u5C0F\u5199\uFF08CapsLock\uFF09", ColText);
++            }
+ 
+             DrawMainKeyboard(c);
+-            DrawBottomLine(c, 160);
++            // two fixed hint lines at the bottom of the window: line 1 is always the key summary,
++            // line 2 is replaced by the status message when there is one (single line, truncated,
++            // never wrapped into another row)
++            TextCenteredInBox(c, 145, KeyboardHint1Now);
++            if (Status.Length > 0) DrawStatusText(c, 160);
++            else TextCenteredInBox(c, 160, KeyboardHint2Now);
++        }
++
++        void TextCenteredInBox(NameCanvas c, int y, string s)
++        {
++            if (string.IsNullOrEmpty(s)) return;
++            int w = Measure(s);
++            if (w > ContentWidth) s = FitText(s, ContentWidth);
++            Text(c, ContentX0 + (ContentWidth - Measure(s)) / 2, y, s, ColDim);
+         }
+ 
+         void DrawMainKeyboard(NameCanvas c)
+         {
++            if (Language != LangCn)
++            {
++                // direct-input languages have no candidates: one guidance line instead of the
++                // "(无候选)" placeholder and an empty tag row
++                TextCenter(c, 128, 104, DirectInputNote, ColDim);
++                return;
++            }
+             // candidates: 2 rows / page, row width 220, digit labels on the first row
+             int row1 = Page < pageRow1.Count ? pageRow1[Page] : 0;
+             int total = PageCandCount;
+@@ -2587,10 +2680,11 @@
+             }
+             if (total == 0) Text(c, CandidateX, CandidateRow0Y2, "\uFF08\u65E0\u5019\u9009\uFF09", ColDim);
+ 
+-            // selected candidate tag (skipped when a long status message uses both text rows)
++            // selected candidate tag row (the redundant "候选 N 个" counter was removed: it is not
++            // actionable and the candidate count is obvious from the visible row)
+             int ty = 131;
+             NameCandidate cc = SelectedCandidate;
+-            if (cc != null && !StatusIsLong)
++            if (cc != null)
+             {
+                 Text(c, CandidateX, ty, "\u25B6", ColGold);
+                 Text(c, CandidateX + 8, ty, cc.Text, cc.Official ? ColGold : ColText);
+@@ -2598,21 +2692,6 @@
+                 if (cc.Official) Text(c, tx, ty, "\uFF08" + cc.Tag + "\uFF09", ColGold);
+                 else Text(c, tx, ty, "\u6309 Enter \u52A0\u5165", ColDim);
+             }
+-            TextRight(c, ContentX1, ty, "\u5019\u9009 " + Cands.Count + " \u4E2A", ColDim);
+-
+-            // action row: fixed 5-column grid (42 px each) inside the content box
+-            int ay = ActionRowY;
+-            if (Focus == KZoneActions) Text(c, RowCursorX, ay, "\u25B6", ColGold);
+-            int colW = ActionColumnWidth;
+-            for (int i = 0; i < ActionNames.Length; i++)
+-            {
+-                string label = ActionNames[i];
+-                int w = Measure(label);
+-                int colX = ActionCellX(i);
+-                bool sel = Focus == KZoneActions && i == ActionSel;
+-                if (sel) c.BlendRect(colX, ay - 2, colW - 1, 17, ColSelCell);
+-                Text(c, colX + (colW - w) / 2, ay, label, sel ? ColText : (Focus == KZoneActions ? ColText : ColDim));
+-            }
+         }
+ 
+         // Gamepad mode: a separate layout that is part of the game's native name-entry screen:
+@@ -2627,8 +2706,9 @@
+             if (hasBase) c.CopyFrom(baseCanvas);
+             else Backdrop(c);
+             ModalWindow(c, PadWinX, PadWinY, PadWinW, PadWinH);      // flat native window, no ghosting
+-            // title row (native style: centred, same 8x14 font)
+-            TextCenter(c, 128, PadTitleY, TownName ? "\u57CE\u9547\u540D\u8F93\u5165" : "\u540D\u5B57\u8F93\u5165", ColText);
++            // title row (native style: centred, same 8x14 font).  Town naming states the exact
++            // length here because the town name has no official default and needs exactly 8 slots.
++            TextCenter(c, 128, PadTitleY, TownName ? "\u57CE\u9547\u540D\u8F93\u5165\uFF088\u5B57\uFF09" : "\u540D\u5B57\u8F93\u5165", ColText);
+             TextRight(c, PadContentX1, PadTitleY, "\u624B\u67C4\u00B7" + PadStyleShort, ColGold);
+             // language tabs: [中][英][日] -- D-pad left/right on this row switches the input method
+             int tabW = 40, tabGap = 6;
+@@ -2656,12 +2736,13 @@
+             {
+                 Text(c, PadContentX0, py, "\u62FC\u97F3", ColDim);
+                 DrawInputBox(c, 50, py, 108, PinyinBuf, "\u865A\u62DF\u952E\u76D8\u8F93\u5165\u62FC\u97F3");
+-                TextRight(c, PadContentX1, py, "\u7B2C " + (Page + 1) + "/" + PageCount + " \u9875", ColDim);
++                if (PageCount > 1)
++                    TextRight(c, PadContentX1, py, "\u7B2C " + (Page + 1) + "/" + PageCount + " \u9875", ColDim);
+             }
+             else if (Language == LangEn)
+             {
+                 Text(c, PadContentX0, py, "\u5B57\u6BCD", ColDim);
+-                Text(c, 50, py, (EnUpper ? "\u5927\u5199" : "\u5C0F\u5199") + "\uFF08CAPS \u5207\u6362\uFF09", ColText);
++                Text(c, 50, py, EnUpper ? "\u5927\u5199" : "\u5C0F\u5199", ColText);
+                 TextRight(c, PadContentX1, py, "\u5DF2\u8F93\u5165 " + NameChars.Count + "/" + MaxNameChars, ColDim);
+             }
+             else
+@@ -2686,7 +2767,8 @@
+                     if (sel) c.BlendRect(x2 - 1, cy - 3, cw - 2, 18, ColSelCell);
+                     int gx = x2 + 6;
+                     int colr = sel ? ColText : (cand.Official ? ColGold : ColText);
+-                    if (i < 10) Text(c, x2, cy, ((i + 1) % 10).ToString(), sel ? ColText : ColDim);
++                    // no digit labels here: the gamepad grid has no candidate-number shortcut,
++                    // so the numbers would only suggest a key that does nothing
+                     for (int k = 0; k < cand.Text.Length; k++)
+                     {
+                         Text(c, gx, cy, cand.Text[k].ToString(), colr);
+@@ -2698,7 +2780,7 @@
+             }
+             else if (Language == LangEn)
+             {
+-                Text(c, PadContentX0 + 2, cy, "\u82F1\u6587\u76F4\u63A5\u8F93\u5165\uFF1A\u5B57\u6BCD / \u7A7A\u683C / CAPS \u5927\u5C0F\u5199", ColDim);
++                Text(c, PadContentX0 + 2, cy, "\u7A7A\u683C\u63D2\u5165\u5168\u89D2\u7A7A\u683C \u00B7 CAPS \u5207\u6362\u5927\u5C0F\u5199", ColDim);
+             }
+             else
+             {
+@@ -2712,13 +2794,14 @@
+                     string key = PadGrid[row][col];
+                     if (key.Length == 0) continue;
+                     int kx = PadKeyX(row, col);
+-                    int ky = PadKbY0 + row * PadKbRowH;
++                    int ky = PadKbY0 + row * PadKeyPitch;
+                     bool sel = Focus == FZoneKb && PadRow == row && PadCol == col;
+-                    DrawPadKey(c, kx, ky, PadKeyWidth(row, col), 15, PadKeyLabel(key), sel, IsPadCommandKey(key));
++                    DrawPadKey(c, kx, ky, PadKeyWidth(row, col), 15, PadKeyLabelNow(key), sel, IsPadCommandKey(key));
+                 }
+             }
+             // hints + status (own rows per language, pad icons only)
+-            int kbEnd = PadKbY0 + PadKeyRows * PadKbRowH;
++            // hints + status on the two native footer lines of the panel
++            int kbEnd = PadKbY0 + PadKeyRows * PadKeyPitch;
+             DrawPadHintRow(c, PadHintTextsNow, PadHintIconsNow, kbEnd + 2);
+             if (Status.Length > 0) DrawStatusText(c, kbEnd + 18);
+             else DrawPadHintRow(c, PadHintTexts2Now, PadHintIcons2Now, kbEnd + 18);
+@@ -2761,31 +2844,13 @@
+             }
+         }
+ 
+-        void DrawBottomLine(NameCanvas c, int y)
+-        {
+-            if (Status.Length > 0)
+-            {
+-                DrawStatusText(c, y);
+-                return;
+-            }
+-            // keyboard hint row centered inside the content box (the pad mode has its own hints)
+-            Text(c, ContentX0 + (ContentWidth - KeyboardHintWidth) / 2, y, KeyboardHintNow, ColDim);
+-        }
+-
+-        // Status message: left-aligned at the content-box left edge; if it exceeds one line it is
+-        // wrapped into at most two lines (tag row y=131 + bottom row y=160) with the same indent.
++        // Status message: left-aligned at the content-box left edge, single line, truncated on the
++        // right if too long (never wrapped into the hint row).
+         void DrawStatusText(NameCanvas c, int y)
+         {
+             int color = StatusWarn ? ColWarn : ColGood;
+             int x0 = ContentX0;
+-            if (StatusIcon >= 0 && IsPad)
+-            {
+-                DrawPadIcon(c, StatusIcon, ContentX0, y);
+-                x0 = ContentX0 + 12;
+-            }
+             int avail = ContentX1 - x0;
+-            // Single bottom line only: never wrap into the action row (that used to overlap the
+-            // 确定/删除/… row and looked like garbled/double text).  Truncate if too long.
+             int cut = 0;
+             int w = 0;
+             while (cut < Status.Length)
+@@ -2800,7 +2865,7 @@
+         }
+ 
+         // ---------------- gamepad button icons (pixel art, style-specific) ----------------
+-        const int PI_Confirm = 0, PI_Cancel = 1, PI_Help = 2, PI_L = 3, PI_R = 4, PI_Select = 5, PI_Start = 6, PI_Square = 7;
++        public const int PI_Confirm = 0, PI_Cancel = 1, PI_Help = 2, PI_L = 3, PI_R = 4, PI_Select = 5, PI_Start = 6, PI_Square = 7;
+         // D-Pad icons (same 8x14 cell as the button icons): all-direction, vertical, horizontal and
+         // single-direction variants.  Bits: 1=up, 2=down, 4=left, 8=right (highlighted directions).
+         public const int PI_DPad = 8, PI_DPadV = 9, PI_DPadH = 10, PI_DPadUp = 11, PI_DPadDown = 12,
+@@ -3066,23 +3131,15 @@
+         {
+             DimBackground(c, 200);
+             const int w = 224;
+-            string[] lines = new string[] {
+-                "a-z       \u62FC\u97F3\u8F93\u5165",
+-                "1-0       \u9009\u7B2C\u4E00\u884C\u5019\u9009",
+-                "\u2191 \u2193       \u9009\u62E9\u5019\u9009\uFF08\u672C\u9875\uFF09",
+-                "\u2190 \u2192       \u7FFB\u9875 / \u79FB\u52A8",
+-                "Enter     \u9009\u5B57 / \u63D0\u4EA4\u540D\u5B57",
+-                "\u9000\u683C      \u5220\u9664\u62FC\u97F3\u6216\u6C49\u5B57",
+-                "Tab       \u5019\u9009 / \u5B98\u65B9\u540D / \u64CD\u4F5C",
+-                "F1        \u6253\u5F00\u6216\u5173\u95ED\u672C\u5E2E\u52A9",
+-                "F7        \u5207\u6362\u8F93\u5165\u8BED\u8A00\uFF1A\u4E2D / \u82F1 / \u65E5",
+-                "ESC       \u6E05\u7A7A\u62FC\u97F3 / \u8FD4\u56DE"
+-            };
+-            int n = IsPad ? PadHelpLabels.Length : lines.Length;
++            string[] lines = IsPad ? null : KeyboardHelpLines();
++            int[] icons = IsPad ? PadHelpIconsNow : null;
++            string[] labels = IsPad ? PadHelpLabelsNow : null;
++            int n = IsPad ? labels.Length : lines.Length;
+             int bodyRel = DlgBodyY0(0);
+             int closeRel = bodyRel + (n - 1) * 14 + 14 + 8;
+             int footRel = closeRel + 14 + 6;
+-            int h = footRel + 14 + DlgPadBottom;
++            bool showFoot = IsPad;      // the pad-style footer is meaningless for the keyboard layout
++            int h = (showFoot ? footRel : closeRel) + 14 + DlgPadBottom;
+             int x = (VW - w) / 2;
+             int y = (VH - h) / 2;
+             ModalWindow(c, x, y, w, h);
+@@ -3092,16 +3149,16 @@
+             if (!IsPad)
+             {
+                 for (int i = 0; i < lines.Length; i++)
+-                    Text(c, x + 18, y + bodyRel + i * 14, lines[i], i < 2 ? ColGold : ColText);
++                    Text(c, x + 18, y + bodyRel + i * 14, FitText(lines[i], w - DlgPadX * 2), i < 2 ? ColGold : ColText);
+                 DlgTextCenter(c, x + w / 2, y + closeRel, "\u25B6 \u6309 Enter \u5173\u95ED\u5E2E\u52A9", ColDim, w - DlgPadX * 2);
+             }
+             else
+             {
+-                for (int i = 0; i < PadHelpLabels.Length; i++)
++                for (int i = 0; i < labels.Length; i++)
+                 {
+                     int yy = y + bodyRel + i * 14;
+-                    if (PadHelpIcons[i] >= 0) DrawPadIcon(c, PadHelpIcons[i], x + 18, yy);
+-                    Text(c, PadHelpIcons[i] >= 0 ? x + 32 : x + 18, yy, PadHelpLabels[i], i == 1 ? ColGold : ColText);
++                    if (icons[i] >= 0) DrawPadIcon(c, icons[i], x + 18, yy);
++                    Text(c, icons[i] >= 0 ? x + 32 : x + 18, yy, labels[i], i == 1 ? ColGold : ColText);
+                 }
+                 string close = "\u6309\u786E\u8BA4\u952E\u5173\u95ED";
+                 int cw = 12 + 2 + Measure(close);
+@@ -3109,7 +3166,49 @@
+                 DrawPadIcon(c, PI_Confirm, hx, y + closeRel);
+                 Text(c, hx + 14, y + closeRel, close, ColDim);
+             }
+-            DlgTextCenter(c, x + w / 2, y + footRel, "\u624B\u67C4\u5916\u89C2\uFF1A" + PadStyleName + "\uFF08" + PadStyleSourceShort + "\uFF09", ColDim, w - DlgPadX * 2);
++            if (showFoot)
++                DlgTextCenter(c, x + w / 2, y + footRel, "\u624B\u67C4\u5916\u89C2\uFF1A" + PadStyleName + "\uFF08" + PadStyleSourceShort + "\uFF09", ColDim, w - DlgPadX * 2);
++        }
++
++        // Physical-keyboard help: built from the bindings that are really active for the current
++        // language / name mode.  (The old fixed table always listed "Tab 候选/官方名/操作" and
++        // "ESC 清空拼音/返回"; that was wrong in EN/JP, in town mode, and after the action row was
++        // removed.  F1/F7/ESC/Backspace are the shared keys and stay in every table.)
++        string[] KeyboardHelpLines()
++        {
++            List<string> t = new List<string>();
++            if (Language == LangCn)
++            {
++                t.Add("a-z       \u62FC\u97F3\u8F93\u5165");
++                t.Add("1-0       \u9009\u7B2C\u4E00\u884C\u5019\u9009");
++                t.Add("\u2191 \u2193       \u9009\u62E9\u5019\u9009");
++                t.Add("\u2190 \u2192       \u7FFB\u9875");
++                t.Add("Enter     \u9009\u5B57 / \u63D0\u4EA4\u540D\u5B57");
++                t.Add("Backspace \u5220\u9664\u62FC\u97F3\u6216\u6C49\u5B57");
++                if (!TownName) t.Add("Tab       \u5019\u9009 / \u5B98\u65B9\u540D");
++                t.Add("F1        \u6253\u5F00 / \u5173\u95ED\u672C\u5E2E\u52A9");
++                t.Add("F7        \u5207\u6362\u8BED\u8A00\uFF1A\u4E2D / \u82F1 / \u65E5");
++                t.Add("ESC       \u6E05\u7A7A\u62FC\u97F3");
++            }
++            else if (Language == LangEn)
++            {
++                t.Add("a-z       \u8F93\u5165\u5168\u89D2\u5B57\u6BCD");
++                t.Add("CapsLock  \u5207\u6362\u5927\u5199 / \u5C0F\u5199");
++                t.Add("Enter     \u63D0\u4EA4\u540D\u5B57");
++                t.Add("Backspace \u5220\u9664\u6700\u540E\u4E00\u4E2A\u5B57");
++                t.Add("F1        \u6253\u5F00 / \u5173\u95ED\u672C\u5E2E\u52A9");
++                t.Add("F7        \u5207\u6362\u8BED\u8A00\uFF1A\u4E2D / \u82F1 / \u65E5");
++            }
++            else
++            {
++                t.Add("a-z       \u7F57\u9A6C\u5B57\u2192\u5047\u540D\uFF08\u4F8B ka\u2192\u304B\uFF09");
++                t.Add("Enter     \u63D0\u4EA4\u540D\u5B57");
++                t.Add("Backspace \u5220\u9664\u7F57\u9A6C\u5B57\u6216\u5047\u540D");
++                t.Add("F1        \u6253\u5F00 / \u5173\u95ED\u672C\u5E2E\u52A9");
++                t.Add("F7        \u5207\u6362\u8BED\u8A00\uFF1A\u4E2D / \u82F1 / \u65E5");
++                t.Add("ESC       \u8FD4\u56DE\u539F\u751F\u5047\u540D\u8F93\u5165");
++            }
++            return t.ToArray();
+         }
+ 
+         void DrawError(NameCanvas c)
+@@ -3356,11 +3455,14 @@
+             check(ok, "06 picked \u534E via keyboard");
+             check(ui.CurrentName == "\u5F20\u4F1F\u660E\u534E", "06 name is \u5F20\u4F1F\u660E\u534E (4 chars)");
+             check(ui.NameChars.Count == ui.MaxNameChars, "06 name slots are full");
+-            check(ui.Focus == NameInputUi.KZoneActions && ui.ActionSel == 0, "06 focus jumps to \u786E\u5B9A action after 4th char");
+-            Shot(ui, shotDir, "06_four_chars_full", "4 \u5B57\u6EE1\uFF08\u5F20\u4F1F\u660E\u534E\uFF09\uFF0C\u5149\u6807\u5728\u300C\u786E\u5B9A\u300D", manifest, states);
++            check(ui.Focus == NameInputUi.KZoneCands, "06 focus stays on the candidate list after the 4th char");
++            check(ui.KeyboardHintWidth <= NameInputUi.ContentWidth && ui.KeyboardHint1Now.Length > 0 &&
++                  ui.KeyboardHint2Now.IndexOf("Tab\u5B98\u65B9\u540D") >= 0 && ui.KeyboardHint2Now.IndexOf("Backspace") >= 0,
++                  "06 keyboard hint lines fit the content box and advertise Tab\u5B98\u65B9\u540D / Backspace");
++            Shot(ui, shotDir, "06_four_chars_full", "4 \u5B57\u6EE1\uFF08\u5F20\u4F1F\u660E\u534E\uFF09", manifest, states);
+ 
+             ui.HandleKey(Keys.Enter);
+-            check(ui.Confirmed, "11 Enter on \u786E\u5B9A accepts a legal name");
++            check(ui.Confirmed, "11 Enter submits a legal name");
+             check(!ui.ErrorOpen, "11 no duplicate error for a legal name");
+             Shot(ui, shotDir, "11_confirmed", "\u5408\u6CD5\u540D\u5B57\u786E\u8BA4\uFF08\u539F\u578B\uFF1A\u4E0D\u5199\u56DE\u6E38\u620F\uFF09", manifest, states);
+ 
+@@ -3369,9 +3471,9 @@
+             ok = ok && Pick(ui, "an", '\u5B89', out pickErr);
+             check(ok, "07 picked \u83B1/\u5B89 via keyboard");
+             check(ui.CurrentName == "\u83B1\u5B89", "07 name is \u83B1\u5B89 before confirm");
+-            ui.HandleKey(Keys.Tab);            // candidates -> official
+-            ui.HandleKey(Keys.Tab);            // official -> actions (3 keyboard zones)
+-            ui.HandleKey(Keys.Enter);          // \u786E\u5B9A action -> validate the (forbidden) name
++            ui.HandleKey(Keys.Tab);            // candidates -> official row
++            ui.HandleKey(Keys.Tab);            // official -> candidates
++            ui.HandleKey(Keys.Enter);          // Enter -> validate the (forbidden) name
+             check(ui.ErrorOpen, "07 \u83B1\u5B89 rejected as duplicate (block list hit)");
+             check(ui.ErrorName == "\u83B1\u5B89", "07 error dialog names \u83B1\u5B89");
+             Shot(ui, shotDir, "07_duplicate_error", "\u91CD\u540D\u6821\u9A8C\uFF1A\u300C\u83B1\u5B89\u300D\u547D\u4E2D\u7981\u6B62\u540D\u5355", manifest, states);
+@@ -3392,27 +3494,26 @@
+             Shot(ui, shotDir, "10_official_focus", "\u5B98\u65B9\u540D\u5FEB\u6377\u884C\u83B7\u53D6\u7126\u70B9", manifest, states);
+ 
+             ui.Reset();
+-            ui.HandleKey(Keys.Tab);            // candidates -> official
+-            ui.HandleKey(Keys.Tab);            // -> actions
+-            ui.HandleKey(Keys.Right);
+-            ui.HandleKey(Keys.Right);          // -> \u5B98\u65B9\u540D
+-            check(ui.Focus == NameInputUi.KZoneActions && ui.ActionSel == 2, "12 action cursor on \u5B98\u65B9\u540D");
++            ui.HandleKey(Keys.Tab);            // candidates -> official row
++            check(ui.Focus == NameInputUi.KZoneOfficial, "12 Tab moves focus to the official-name row");
+             ui.HandleKey(Keys.Enter);
+-            check(ui.CurrentName == "\u7D22\u7F57", "12 \u5B98\u65B9\u540D fills \u7D22\u7F57 for male (" + ui.CurrentName + ")");
+-            Shot(ui, shotDir, "12_official_filled", "\u64CD\u4F5C\u884C\u300C\u5B98\u65B9\u540D\u300D\u4E00\u952E\u586B\u5165\uFF08\u7537\u2192\u7D22\u7F57\uFF09", manifest, states);
++            check(ui.CurrentName == "\u7D22\u7F57", "12 official-name row fills \u7D22\u7F57 for male (" + ui.CurrentName + ")");
++            Shot(ui, shotDir, "12_official_filled", "\u5B98\u65B9\u540D\u884C Tab+\u56DE\u8F66\u586B\u5165\uFF08\u7537\u2192\u7D22\u7F57\uFF09", manifest, states);
+ 
+             // ---------------------------------------------------------- dual-mode states
+             ui.Reset();
+-            check(!ui.IsPad && ui.ModeBadge.IndexOf("\u952E\u76D8") == 0, "13 keyboard mode is the default and shown in the UI (" + ui.ModeBadge + ")");
+-            Shot(ui, shotDir, "13_keyboard_mode", "\u952E\u76D8\u6A21\u5F0F\uFF08\u9ED8\u8BA4\uFF0C\u53F3\u4E0A\u89D2\u663E\u793A\u300C\u952E\u76D8\u300D\uFF09", manifest, states);
++            check(!ui.IsPad && ui.ModeBadge.IndexOf("\u952E\u76D8") == 0, "13 keyboard mode is the default (" + ui.ModeBadge + ")");
++            check(ui.Status.Length == 0, "13 initial status is empty so the hint rows are visible");
++            Shot(ui, shotDir, "13_keyboard_mode", "\u952E\u76D8\u6A21\u5F0F\uFF08\u9ED8\u8BA4\uFF0C\u5E95\u90E8\u4E24\u884C\u5B9E\u65F6\u63D0\u793A\uFF09", manifest, states);
+ 
+             // ---------------------------------------------------------- gamepad virtual keyboard
+             ui.Reset();
+             ui.HandlePad(99);                       // any pad event switches to gamepad mode
+             check(ui.IsPad, "14 a pad event switches the UI to gamepad mode");
+             check(ui.PadStyle >= 0 && ui.PadStyle <= 2, "14 pad style is one of Xbox/PS/Switch (" + ui.PadStyleName + ")");
+-            check(ui.Focus == NameInputUi.FZoneKb && ui.PadKey == "1", "14 pad mode starts on the virtual keyboard (key 1)");
+-            Shot(ui, shotDir, "14_gamepad_mode", "\u624B\u67C4\u6A21\u5F0F\uFF1A\u5C4F\u5E55\u865A\u62DF\u952E\u76D8\uFF08QWERTY + \u6570\u5B57 + \u7A7A\u683C/\u9000\u683C/\u6E05\u7A7A/\u786E\u5B9A\uFF09", manifest, states);
++            check(ui.Focus == NameInputUi.FZoneKb && ui.PadKey == "Q", "14 pad mode starts on the virtual keyboard (key Q)");
++            check(ui.Status.Length == 0, "14 mode switch no longer pushes a status over the hint rows");
++            Shot(ui, shotDir, "14_gamepad_mode", "\u624B\u67C4\u6A21\u5F0F\uFF1A\u5C4F\u5E55\u865A\u62DF\u952E\u76D8\uFF08QWERTY + \u7A7A\u683C/\u9000\u683C/\u6E05\u7A7A/\u786E\u5B9A\uFF09", manifest, states);
+ 
+             PadNavKey(ui, 'U');
+             check(ui.PadKey == "U", "15 D-pad moves the virtual-keyboard cursor to U (" + ui.PadKey + ")");
+@@ -3494,15 +3595,15 @@
+                   NameInputNative.CodeForChar('\u3044').ToString("X4") + ")");
+             Shot(ui, shotDir, "36_pad_jp_hiragana", "\u624B\u67C4\uFF1A\u65E5\u6587\u5047\u540D\u76F4\u63A5\u8F93\u5165\uFF08\u3042\u3044\uFF09", manifest, states);
+             ui.Reset(); ui.HandlePad(99); ui.SetLanguage(NameInputUi.LangJp);
+-            PadNavKeyCode(ui, "NEXT"); ui.HandlePad(ui.PadConfirmId);
+-            PadNavKeyCode(ui, "NEXT"); ui.HandlePad(ui.PadConfirmId);
++            ui.HandlePad(NameInputUi.PadR1);       // L/R page the gojuon grid (previously also PREV/NEXT cells)
++            ui.HandlePad(NameInputUi.PadR1);
+             PadNavKeyCode(ui, "__row:0:0"); ui.HandlePad(ui.PadConfirmId);       // が (page 3)
+             check(ui.CurrentName == "\u304C", "34 JP page switch + dakuon key types \u304C (" + ui.CurrentName + ")");
+             Shot(ui, shotDir, "37_pad_jp_dakuon", "\u624B\u67C4\uFF1A\u65E5\u6587\u6D4A\u97F3\u9875\uFF08\u304C\uFF09", manifest, states);
+             ui.Reset(); ui.HandlePad(99); ui.SetLanguage(NameInputUi.LangJp);
+-            PadNavKeyCode(ui, "NEXT"); ui.HandlePad(ui.PadConfirmId);
+-            PadNavKeyCode(ui, "NEXT"); ui.HandlePad(ui.PadConfirmId);
+-            PadNavKeyCode(ui, "NEXT"); ui.HandlePad(ui.PadConfirmId);
++            ui.HandlePad(NameInputUi.PadR1);
++            ui.HandlePad(NameInputUi.PadR1);
++            ui.HandlePad(NameInputUi.PadR1);
+             PadNavKeyCode(ui, "__row:0:0"); ui.HandlePad(ui.PadConfirmId);       // ぁ (page 4)
+             PadNavKeyCode(ui, "__row:1:1"); ui.HandlePad(ui.PadConfirmId);       // ゅ
+             PadNavKeyCode(ui, "__row:2:0"); ui.HandlePad(ui.PadConfirmId);       // ー
+@@ -3627,13 +3728,18 @@
+             ui.Reset();
+ 
+             // ---------------------------------------------------------- alignment grid checks
++            // CN grid: the dead digit row is gone (a digit never forms a pinyin), so the keyboard
++            // starts on QWERTY and has 4 rows instead of 5.
+             ui.Reset();
+             ui.HandlePad(NameInputUi.PadRight);
+-            check(ui.PadKeyRows == 5 &&
+-                  ui.PadGrid[0].Length == 10 && ui.PadGrid[1].Length == 10 &&
+-                  ui.PadGrid[2].Length == 9 && ui.PadGrid[3].Length == 9,
+-                  "29 CN virtual keyboard rows: digits 10 / QWERTY 10 / home 9 / Z-M+space+backspace 9");
++            check(ui.PadKeyRows == 4 &&
++                  ui.PadGrid[0].Length == 10 && ui.PadGrid[1].Length == 9 &&
++                  ui.PadGrid[2].Length == 9 && ui.PadGrid[3].Length == 3,
++                  "29 CN virtual keyboard rows: QWERTY 10 / home 9 / Z-M+space+backspace 9 / CLEAR-OK-HELP 3");
++            check(ui.PadGrid[0][0] == "Q" && ui.PadGrid[0][9] == "P",
++                  "29 CN grid starts on QWERTY (dead digit row removed)");
+             bool kbFit = true;
++            bool noDeadPadKeys = true;
+             for (int lg = 0; lg < 3; lg++)
+             {
+                 ui.SetLanguage(lg);
+@@ -3647,6 +3753,11 @@
+                             int n = ui.PadGrid[r].Length;
+                             int last = ui.PadKeyX(r, n - 1) + ui.PadKeyWidth(r, n - 1);
+                             if (last > NameInputUi.PadContentX1) kbFit = false;
++                            for (int col = 0; col < n; col++)
++                            {
++                                string key = ui.PadGrid[r][col];
++                                if (key == "PREV" || key == "NEXT") noDeadPadKeys = false;
++                            }
+                         }
+                     }
+                     ui.KanaPage = 0;
+@@ -3658,25 +3769,32 @@
+                         int n = ui.PadGrid[r].Length;
+                         int last = ui.PadKeyX(r, n - 1) + ui.PadKeyWidth(r, n - 1);
+                         if (last > NameInputUi.PadContentX1) kbFit = false;
++                        if (lg == NameInputUi.LangCn)
++                            for (int col = 0; col < n; col++)
++                            {
++                                string key = ui.PadGrid[r][col];
++                                if (key.Length == 1 && key[0] >= '0' && key[0] <= '9') noDeadPadKeys = false;
++                            }
+                     }
+                 }
+             }
+             ui.SetLanguage(NameInputUi.LangCn);
+             ui.HandlePad(NameInputUi.PadRight);
+             check(kbFit, "29 CN/EN/JP virtual keyboard keys stay inside the pad content box (right edge <= 240)");
++            check(noDeadPadKeys, "29 no dead CN digit row / PREV,NEXT cells left in the pad grids");
+             check(ui.PadHintRowWidth2 <= 224 && ui.PadHintRow2Width2 <= 224,
+                   "29 pad hint rows fit the pad panel (" + ui.PadHintRowWidth2 + "/" + ui.PadHintRow2Width2 + ")");
+-            check(NameInputUi.PadKeyLabel("SPACE") == "\u7A7A\u683C" && NameInputUi.PadKeyLabel("OK") == "\u786E\u5B9A" &&
+-                  NameInputUi.PadKeyLabel("CLEAR") == "\u6E05\u7A7A" && NameInputUi.PadKeyLabel("BACK") == "\u9000\u683C",
+-                  "29 virtual keyboard action keys are labelled \u7A7A\u683C/\u9000\u683C/\u6E05\u7A7A/\u786E\u5B9A");
++            check(ui.PadKeyLabelNow("SPACE") == "\u9009\u5B57" && ui.PadKeyLabelNow("OK") == "\u786E\u5B9A" &&
++                  ui.PadKeyLabelNow("CLEAR") == "\u6E05\u7A7A" && ui.PadKeyLabelNow("BACK") == "\u9000\u683C",
++                  "29 pad command keys are labelled \u9009\u5B57/\u9000\u683C/\u6E05\u7A7A/\u786E\u5B9A");
+             ui.Reset();
+-            check(!ui.IsPad && ui.ActionColumns == 5 && ui.ActionColumnWidth == 42,
+-                  "29 keyboard action grid: 5 columns x 42 px");
+-            check(ui.ActionCellX(0) == NameInputUi.RowContentX && ui.ActionCellX(4) + ui.ActionColumnWidth == NameInputUi.ContentX1,
+-                  "29 keyboard action grid spans content box 28..238");
+-            check(ui.KeyboardHintWidth <= NameInputUi.ContentWidth, "29 keyboard hint row fits content box");
+-            check(NameInputUi.ContentWidth == 220 && NameInputUi.RowContentX - NameInputUi.ContentX0 == 10,
+-                  "29 content box = 220 px, cursor column 8 px + 2 px gap");
++            check(!ui.IsPad && ui.KeyboardHintWidth <= NameInputUi.ContentWidth &&
++                  ui.KeyboardHint1Now.IndexOf("F1\u5E2E\u52A9") >= 0 &&
++                  ui.KeyboardHint2Now.IndexOf("Tab\u5B98\u65B9\u540D") >= 0 &&
++                  ui.KeyboardHint2Now.IndexOf("Backspace") >= 0,
++                  "29 keyboard hint lines fit the content box and advertise F1\u5E2E\u52A9 / Tab\u5B98\u65B9\u540D / Backspace");
++            check(NameInputUi.ContentWidth == 220, "29 content box = 220 px");
++            check(ui.Focus == NameInputUi.KZoneCands, "29 keyboard starts focused on the candidate list (no action row)");
+             // D-Pad icon: same 7x7 ink band / same center for all three styles
+             ui.Reset();
+             ui.PadStyle = NameInputUi.StyleXbox;
+@@ -3721,14 +3839,61 @@
+                   "31 D-Pad direction variants also visible (V/H)");
+             ui.Reset();
+             ui.HandlePad(NameInputUi.PadRight);
+-            check(ui.StatusIcon == NameInputUi.PI_DPad && ui.Status.IndexOf("\u65B9\u5411\u56FE\u6807") < 0,
+-                  "31 mode-switch status uses a visible D-Pad icon instead of the words \u65B9\u5411\u56FE\u6807");
++            check(ui.Status.Length == 0 && ui.PadHintTexts2Now.Length > 0,
++                  "31 pad mode switch shows the real hint row instead of a narration status");
+             check(ui.PadHelpAllText.IndexOf("\u5341\u5B57") < 0 && ui.PadHintText0.IndexOf("\u5341\u5B57") < 0,
+                   "30 no literal \u5341\u5B57/\u5341\u5B57\u952E text left in the gamepad UI labels");
+             check(ui.PadHelpAllText.IndexOf("\u8BED\u8A00") >= 0, "30 pad help documents the language switch");
++
++            // ---------------------------------------------------------- cleanup checks (dead hints)
++            // EN row 2 must list only bindings that exist: 帮助 / 语言.  The old [Select]=空格,
++            // [Square]=大小写 and [Select]=清空 entries pointed at the wrong buttons.
++            ui.SetLanguage(NameInputUi.LangEn);
++            bool enHintOk = true;
++            int[] enH2I = ui.PadHintIcons2Now;
++            for (int i = 0; i < enH2I.Length; i++)
++                if (enH2I[i] == NameInputUi.PI_Select || enH2I[i] == NameInputUi.PI_Square) enHintOk = false;
++            check(enHintOk && ui.PadHintTexts2Now.Length == 2 &&
++                  ui.PadHintTexts2Now[0] == "\u5E2E\u52A9" && ui.PadHintTexts2Now[1] == "\u8BED\u8A00",
++                  "36 EN pad hint row 2 = help/language only (no \u7A7A\u683C/\u5927\u5C0F\u5199/\u6E05\u7A7A)");
++            check(ui.PadHelpAllText.IndexOf("\u5B98\u65B9\u540D") < 0, "36 EN pad help does not offer official name");
++            check(ui.PadHintTexts2Now.Length == 2, "36 EN pad hint row has no candidate-page entries");
++            // JP: L/R page hint, PREV/NEXT cells removed
++            ui.SetLanguage(NameInputUi.LangJp);
++            check(ui.PadHintTexts2Now.Length == 4 && ui.PadHintTexts2Now[0] == "\u4E0A\u9875" &&
++                  ui.PadHintTexts2Now[1] == "\u4E0B\u9875",
++                  "36 JP pad hint row 2 = L/R page + help + language");
++            check(ui.PadHelpAllText.IndexOf("\u4E0A\u4E00\u9875") >= 0, "36 JP pad help lists L/R paging");
++            // CN town: no official-name hint / icon / candidates
++            ui.SetLanguage(NameInputUi.LangCn);
++            ui.SetNameSlotCount(8);
++            ui.Reset();
++            check(ui.Cands.Count == 0, "37 town mode offers no hero official-name candidates");
+             ui.HandlePad(NameInputUi.PadRight);
+-            ui.SetStatus("\u8FD9\u662F\u4E00\u6761\u7528\u4E8E\u9A8C\u8BC1\u5E95\u90E8\u63D0\u793A\u884C\u81EA\u52A8\u6362\u884C\u7F29\u8FDB\u7684\u8D85\u957F\u72B6\u6001\u6D88\u606F\u6587\u672C\uFF0C\u4E24\u884C\u5DE6\u8FB9\u8DDD\u5E94\u5B8C\u5168\u76F8\u540C\u3002", false);
+-            check(ui.StatusIsLong, "29 long status is detected for two-line wrapping");
++            bool townOfficialHint = false;
++            int[] townH2I = ui.PadHintIcons2Now;
++            for (int i = 0; i < townH2I.Length; i++)
++                if (townH2I[i] == NameInputUi.PI_Square) townOfficialHint = true;
++            check(!townOfficialHint && ui.PadHelpAllText.IndexOf("\u5B98\u65B9\u540D") < 0,
++                  "37 town mode hides the official-name hint/icon (not usable)");
++            ui.HandleKey(Keys.Tab);
++            check(ui.Focus == NameInputUi.KZoneCands, "37 town mode Tab does not focus an official row");
++            ui.SetNameSlotCount(4);
++            ui.Reset();
++            ui.HandlePad(NameInputUi.PadRight);
++            bool cnOfficialHint = false;
++            int[] cnH2I = ui.PadHintIcons2Now;
++            for (int i = 0; i < cnH2I.Length; i++)
++                if (cnH2I[i] == NameInputUi.PI_Square) cnOfficialHint = true;
++            check(cnOfficialHint, "37 CN hero pad advertises the Square official-name fill");
++            // keyboard EN/JP: no Tab / candidate / page hints (they have no candidates)
++            ui.SetLanguage(NameInputUi.LangEn);
++            check(ui.KeyboardHint1Now.IndexOf("Tab") < 0 && ui.DirectInputNote.Length > 0,
++                  "36 keyboard EN has no Tab/candidate hints and shows direct-input guidance");
++            ui.HandleKey(Keys.Tab);
++            check(ui.Focus == NameInputUi.KZoneCands, "36 keyboard EN Tab is inert (no official row)");
++            ui.SetLanguage(NameInputUi.LangCn);
++            ui.Reset();
+ 
+             // virtual keyboard interaction: help / type / backspace / space-commit / OK submit / CLEAR
+             ui.Reset();
+@@ -3870,8 +4035,10 @@
+                         if (ui.PadGrid[r][c] == key) { tr = r; tc = c; break; }
+             }
+             if (tr < 0) return;
++            // any non-keyboard focus zone returns to the keyboard with PadDown (language tabs ->
++            // candidates -> keyboard); PadUp from the candidate row would focus the language tabs
+             int g0 = 0;
+-            while (g0++ < 10 && ui.Focus != NameInputUi.FZoneKb) ui.HandlePad(NameInputUi.PadUp);
++            while (g0++ < 10 && ui.Focus != NameInputUi.FZoneKb) ui.HandlePad(NameInputUi.PadDown);
+             int guard = 0;
+             while (ui.PadRow < tr && guard++ < 10) ui.HandlePad(NameInputUi.PadDown);
+             while (ui.PadRow > tr && guard++ < 20) ui.HandlePad(NameInputUi.PadUp);
+@@ -5180,12 +5347,8 @@
+             writtenName = "";
+             IsOpen = true;
+             OpenCount++;
+-            ui.SetStatus(TownMode
+-                ? "\u62FC\u97F3\u9009\u5B57\uFF1A\u57CE\u9547\u540D\u9700\u8981\u6B63\u597D 8 \u5B57\uFF1BStart/Enter=\u63D0\u4EA4" +
+-                  (EscFallsBackToNative() ? "\uFF0CESC=\u539F\u751F\u5047\u540D" : "\uFF0CESC=\u6E05\u7A7A\u62FC\u97F3")
+-                : "\u62FC\u97F3\u9009\u5B57\uFF0C\u6700\u591A 4 \u5B57\uFF1BStart/Enter=\u63D0\u4EA4" +
+-                  (EscFallsBackToNative() ? "\uFF0CESC=\u539F\u751F\u5047\u540D" : "\uFF0CESC=\u6E05\u7A7A\u62FC\u97F3"),
+-                false);
++            // (no long "拼音选字 / Start=提交" status: the bottom hint lines already spell out the
++            // keys; the status line stays free for real feedback such as "名字已满" / duplicate errors)
+             LogPhase("open", "native name grid detected -> overlay open (nameMode=" + nameMode +
+                              " slots=" + NameSlots + " descLen=" + ReadDescNameLen(p) +
+                              " idx=" + p.RamRd16(AddrCursorIdx) + " pre=\"" + pre + "\")");
+@@ -5666,7 +5829,7 @@
+             string target = kana.ToString();
+             for (int page = 0; page < 4; page++)
+             {
+-                if (ui.KanaPage != page) { if (!AutoPadNavKeyCode("NEXT")) return false; ui.HandlePad(13); }
++                if (ui.KanaPage != page) { ui.HandlePad(NameInputUi.PadR1); if (ui.KanaPage != page) return false; }
+                 for (int r = 0; r < ui.PadKeyRows; r++)
+                 {
+                     string[] row = ui.PadGrid[r];
+@@ -5696,8 +5859,10 @@
+                         if (ui.PadGrid[r][c] == key) { tr = r; tc = c; break; }
+             }
+             if (tr < 0) return false;
++            // any non-keyboard focus zone returns to the keyboard with PadDown (language tabs ->
++            // candidates -> keyboard); PadUp from the candidate row would focus the language tabs
+             int g0 = 0;
+-            while (g0++ < 10 && ui.Focus != NameInputUi.FZoneKb) ui.HandlePad(NameInputUi.PadUp);
++            while (g0++ < 10 && ui.Focus != NameInputUi.FZoneKb) ui.HandlePad(NameInputUi.PadDown);
+             int guard = 0;
+             while (ui.PadRow < tr && guard++ < 10) ui.HandlePad(NameInputUi.PadDown);
+             while (ui.PadRow > tr && guard++ < 20) ui.HandlePad(NameInputUi.PadUp);
+@@ -5753,8 +5918,10 @@
+                 for (int c = 0; c < ui.PadGrid[r].Length; c++)
+                     if (ui.PadGrid[r][c] == target) { tr = r; tc = c; break; }
+             if (tr < 0) return false;
++            // any non-keyboard focus zone returns to the keyboard with PadDown (language tabs ->
++            // candidates -> keyboard); PadUp from the candidate row would focus the language tabs
+             int g0 = 0;
+-            while (g0++ < 10 && ui.Focus != NameInputUi.FZoneKb) ui.HandlePad(NameInputUi.PadUp);
++            while (g0++ < 10 && ui.Focus != NameInputUi.FZoneKb) ui.HandlePad(NameInputUi.PadDown);
+             int guard = 0;
+             while (ui.PadRow < tr && guard++ < 10) ui.HandlePad(NameInputUi.PadDown);
+             while (ui.PadRow > tr && guard++ < 20) ui.HandlePad(NameInputUi.PadUp);

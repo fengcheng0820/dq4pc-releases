@@ -1,0 +1,116 @@
+// ============================================================================================
+// [nameflow-title] production merge block for NameInputNative
+// --------------------------------------------------------------------------------------------
+// Paste this block INTO the class `Dq4Pc.NameInputNative` (src\nameinput.cs) of the merged tree.
+// It is self-contained except for:
+//   * it calls `NameTitleReturn.*`  -> add src\nametitlereturn.cs (new file, shipped separately);
+//   * it uses the existing NameInputNative members ui/IsOpen/autoDrive/handover/phase/PhIdle/
+//     suppress/suppressIdleFrames/graceFrames/autoCountdown/GenderBackdrop/NameSlots/TownMode/
+//     HeroSlots/EscSwallow/pRam/LogPhase.
+// nameflow-keys' trigger branch (SyncUi / HandleKey / HandlePad / WantReturnTitle) calls the
+// SEAM `RequestReturnToTitle()` and stays authoritative for the empty-name / sub-panel policy.
+// The game thread runs the load through NameTitleReturn.GameThreadTick(psx) (win.cs RunOneFrame
+// + program.cs headless loop); that part is in the win.cs / program.cs patch hunks.
+// ============================================================================================
+
+        public static Psx LastPsx { get { return pRam; } }
+
+        /// <summary>Empty name + no pending pinyin composition (UI-policy helper for the triggers).</summary>
+        public static bool NameIsEmptyForTitle
+        {
+            get { return ui != null && ui.NameChars.Count == 0 && string.IsNullOrEmpty(ui.PinyinBuf); }
+        }
+
+        /// <summary>
+        /// Close the overlay for a title return without queuing anything (defensive path used by
+        /// NameTitleReturn.Go when a caller went straight to the game thread).
+        /// </summary>
+        public static void PrepareTitleReturn()
+        {
+            autoDrive = false;
+            handover = false;
+            phase = PhIdle;
+            phaseFrames = 0;
+            IsOpen = false;
+            GenderBackdrop = false;
+            suppress = true;
+            suppressIdleFrames = 0;
+            autoCountdown = -1;
+            if (ui != null)
+            {
+                ui.InGame = false;
+                ui.Submitting = false;
+                ui.WantExit = false;
+                ui.Confirmed = false;
+                ui.HelpOpen = false;
+                ui.ErrorOpen = false;
+            }
+        }
+
+        /// <summary>
+        /// Close the name overlay and queue an in-process return to the title menu.  The game
+        /// thread resumes (the overlay was pausing it) and NameTitleReturn.GameThreadTick() loads
+        /// the card-less title snapshot on the next frame.  No memory card / book write happens.
+        /// This is the SEAM the key branch calls; the empty-name / sub-panel policy lives there.
+        /// </summary>
+        public static void RequestReturnToTitle()
+        {
+            if (ui == null) return;
+            if (!NameTitleReturn.CanReturn(pRam))
+            {
+                LogPhase("title", "RequestReturnToTitle ignored (not returnable: handover=" + (handover ? 1 : 0) +
+                                  " town=" + (TownMode ? 1 : 0) + " open=" + (IsOpen ? 1 : 0) + ")");
+                return;
+            }
+            // Close the overlay first: the window/game thread is paused while it is open, so the
+            // queued load can never run otherwise.  `suppress` keeps the overlay from popping back
+            // over the native kana grid if the load fails (graceful fallback).
+            EscSwallow = true;               // the ESC key-up must not reach the exit-game hotkey
+            PrepareTitleReturn();
+            bool queued = NameTitleReturn.Request(pRam);
+            LogPhase("title", "RequestReturnToTitle empty=" + (NameIsEmptyForTitle ? 1 : 0) +
+                              " -> overlay closed, title return " + (queued ? "queued" : "NOT queued"));
+        }
+
+        /// <summary>Game thread: the title snapshot has been loaded; clear the overlay session and re-arm.</summary>
+        public static void OnTitleReturnLoaded()
+        {
+            IsOpen = false;
+            autoDrive = false;
+            handover = false;
+            phase = PhIdle;
+            phaseFrames = 0;
+            GenderBackdrop = false;
+            suppress = false;                // a later "create book" must auto-open the overlay again
+            suppressIdleFrames = 0;
+            graceFrames = 0;
+            autoCountdown = -1;
+            if (ui != null)
+            {
+                ui.InGame = false;
+                ui.Submitting = false;
+                ui.WantExit = false;
+                ui.Confirmed = false;
+                ui.HelpOpen = false;
+                ui.ErrorOpen = false;
+                try { ui.Reset(); } catch (Exception) { }
+            }
+            NameSlots = HeroSlots;
+            TownMode = false;
+            EscSwallow = false;
+            LogPhase("title", "returned to title: overlay UI state cleared, auto-open re-armed for the next new-book name entry");
+        }
+
+        /// <summary>Game thread: the title return failed; keep the native kana grid for this session.</summary>
+        public static void OnTitleReturnFailed()
+        {
+            IsOpen = false;
+            autoDrive = false;
+            handover = false;
+            phase = PhIdle;
+            GenderBackdrop = false;
+            suppress = true;
+            suppressIdleFrames = 0;
+            if (ui != null) { ui.InGame = false; ui.Submitting = false; ui.WantExit = false; }
+            LogPhase("title", "return failed -> native kana input kept for this session");
+        }

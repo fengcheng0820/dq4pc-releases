@@ -1,0 +1,1938 @@
+# final-ui merge: nameui-clean C65 tree -> merged final-ui source
+# only src/settings.cs + src/win.cs change (settings-rework panel rework applied to C65 tree)
+# base: build\tmp\nameui-clean\src (C65 tree, exe C65AAD13)
+# apply from build\tmp\final-ui-merge with:
+#   python tools\apply_patch.py --patch patch\final_ui_vs_nameui-clean.patch --base <C65 src copy> --out <out>
+--- a/src/settings.cs
++++ b/src/settings.cs
+@@ -254,6 +254,294 @@
+             GpuFallback = false;
+         }
+ 
++        // ---------- 设置快照（面板"保存更改？"确认 / 丢弃回滚用） ----------
++        // 只包含会持久化的设置项；RendererActive/GpuProbeDone 等运行期状态不进快照。
++        // 面板打开时取快照，确认"是"=提交（关闭时由 win.cs 写盘），"否"=用快照回滚（含键位）。
++        internal sealed class Snapshot
++        {
++            internal int Scale;
++            internal bool Fullscreen;
++            internal int FpsLimit;
++            internal int MasterVolume;
++            internal bool Muted;
++            internal bool Hud;
++            internal bool ShowFps;
++            internal bool PanelKeyF10;
++            internal string FontPath;
++            internal List<Keys>[] Bindings;
++            internal int FastForwardSpeed;
++            internal bool FastForwardHold;
++            internal int QuickSlot;
++            internal bool AutoStateOnExit;
++            internal bool FastBoot;
++            internal string Language;
++            internal string Memcard;
++            internal int AudioBufferMs;
++            internal string SpuBackend;
++            internal string AudioOutput;
++            internal int AudioBuffers;
++            internal bool BtCapfix;
++            internal bool ZeroCopy;
++            internal int CheatMoney;
++            internal int CheatExp;
++            internal bool CheatNoEncounter;
++            internal bool CheatDrop100;
++            internal string RendererMode;
++            internal bool GpuFilterLinear;
++            internal bool GpuDither;
++            internal bool Wide16x9;
++            internal int PgxpMode;
++            internal string PgxpModeName;
++            internal bool PgxpSubpixel;
++            internal bool PgxpTexture;
++            internal bool PgxpDepth;
++            internal bool PgxpCull;
++            internal bool PgxpVertexCache;
++            internal bool PgxpProjPrecision;
++            internal bool PgxpColor;
++            internal bool PgxpDisable2D;
++            internal bool PgxpTransparentDepth;
++            internal bool PgxpNormalizeDepth;
++            internal bool PgxpCpu;
++            internal float PgxpDepthThreshold;
++            internal float PgxpDepthBias;
++            internal float PgxpTolerance;
++            internal bool PgxpOptionsGiven;
++            internal string OutFilter;
++            internal double Sharpen;
++            internal double Gamma;
++            internal bool Scanlines;
++            internal bool IntegerScale;
++            internal string OutAspect;
++            internal bool ShowRendererBadge;
++            internal bool TextureReplacements;
++            internal bool TextureDump;
++            internal bool TextureVramWrite;
++            internal bool CnGuard;
++            internal string TexturePackDir;
++            internal string TextureSerial;
++            internal string TextureTitle;
++            internal int PostFxDisplay;
++            internal int PostFxInternal;
++            internal bool TextureOptionsGiven;
++        }
++
++        internal static Snapshot CaptureSnapshot()
++        {
++            Snapshot s = new Snapshot();
++            s.Scale = Scale;
++            s.Fullscreen = Fullscreen;
++            s.FpsLimit = FpsLimit;
++            s.MasterVolume = MasterVolume;
++            s.Muted = Muted;
++            s.Hud = Hud;
++            s.ShowFps = ShowFps;
++            s.PanelKeyF10 = PanelKeyF10;
++            s.FontPath = FontPath;
++            s.Bindings = new List<Keys>[16];
++            for (int i = 0; i < 16; i++)
++            {
++                List<Keys> src = Bindings[i];
++                List<Keys> dst = new List<Keys>();
++                if (src != null) for (int j = 0; j < src.Count; j++) dst.Add(src[j]);
++                s.Bindings[i] = dst;
++            }
++            s.FastForwardSpeed = FastForwardSpeed;
++            s.FastForwardHold = FastForwardHold;
++            s.QuickSlot = QuickSlot;
++            s.AutoStateOnExit = AutoStateOnExit;
++            s.FastBoot = FastBoot;
++            s.Language = Language;
++            s.Memcard = Memcard;
++            s.AudioBufferMs = AudioBufferMs;
++            s.SpuBackend = SpuBackend;
++            s.AudioOutput = AudioOutput;
++            s.AudioBuffers = AudioBuffers;
++            s.BtCapfix = BtCapfix;
++            s.ZeroCopy = ZeroCopy;
++            s.CheatMoney = CheatMoney;
++            s.CheatExp = CheatExp;
++            s.CheatNoEncounter = CheatNoEncounter;
++            s.CheatDrop100 = CheatDrop100;
++            s.RendererMode = RendererMode;
++            s.GpuFilterLinear = GpuFilterLinear;
++            s.GpuDither = GpuDither;
++            s.Wide16x9 = Wide16x9;
++            s.PgxpMode = PgxpMode;
++            s.PgxpModeName = PgxpModeName;
++            s.PgxpSubpixel = PgxpSubpixel;
++            s.PgxpTexture = PgxpTexture;
++            s.PgxpDepth = PgxpDepth;
++            s.PgxpCull = PgxpCull;
++            s.PgxpVertexCache = PgxpVertexCache;
++            s.PgxpProjPrecision = PgxpProjPrecision;
++            s.PgxpColor = PgxpColor;
++            s.PgxpDisable2D = PgxpDisable2D;
++            s.PgxpTransparentDepth = PgxpTransparentDepth;
++            s.PgxpNormalizeDepth = PgxpNormalizeDepth;
++            s.PgxpCpu = PgxpCpu;
++            s.PgxpDepthThreshold = PgxpDepthThreshold;
++            s.PgxpDepthBias = PgxpDepthBias;
++            s.PgxpTolerance = PgxpTolerance;
++            s.PgxpOptionsGiven = PgxpOptionsGiven;
++            s.OutFilter = OutFilter;
++            s.Sharpen = Sharpen;
++            s.Gamma = Gamma;
++            s.Scanlines = Scanlines;
++            s.IntegerScale = IntegerScale;
++            s.OutAspect = OutAspect;
++            s.ShowRendererBadge = ShowRendererBadge;
++            s.TextureReplacements = TextureReplacements;
++            s.TextureDump = TextureDump;
++            s.TextureVramWrite = TextureVramWrite;
++            s.CnGuard = CnGuard;
++            s.TexturePackDir = TexturePackDir;
++            s.TextureSerial = TextureSerial;
++            s.TextureTitle = TextureTitle;
++            s.PostFxDisplay = PostFxDisplay;
++            s.PostFxInternal = PostFxInternal;
++            s.TextureOptionsGiven = TextureOptionsGiven;
++            return s;
++        }
++
++        internal static void RestoreSnapshot(Snapshot s)
++        {
++            if (s == null) return;
++            Scale = s.Scale;
++            Fullscreen = s.Fullscreen;
++            FpsLimit = s.FpsLimit;
++            MasterVolume = s.MasterVolume;
++            Muted = s.Muted;
++            Hud = s.Hud;
++            ShowFps = s.ShowFps;
++            PanelKeyF10 = s.PanelKeyF10;
++            FontPath = s.FontPath;
++            List<Keys>[] b = new List<Keys>[16];
++            for (int i = 0; i < 16; i++)
++            {
++                List<Keys> src = s.Bindings[i];
++                List<Keys> dst = new List<Keys>();
++                if (src != null) for (int j = 0; j < src.Count; j++) dst.Add(src[j]);
++                b[i] = dst;
++            }
++            Bindings = b;
++            FastForwardSpeed = s.FastForwardSpeed;
++            FastForwardHold = s.FastForwardHold;
++            QuickSlot = s.QuickSlot;
++            AutoStateOnExit = s.AutoStateOnExit;
++            FastBoot = s.FastBoot;
++            Language = s.Language;
++            Memcard = s.Memcard;
++            AudioBufferMs = s.AudioBufferMs;
++            SpuBackend = s.SpuBackend;
++            AudioOutput = s.AudioOutput;
++            AudioBuffers = s.AudioBuffers;
++            BtCapfix = s.BtCapfix;
++            ZeroCopy = s.ZeroCopy;
++            CheatMoney = s.CheatMoney;
++            CheatExp = s.CheatExp;
++            CheatNoEncounter = s.CheatNoEncounter;
++            CheatDrop100 = s.CheatDrop100;
++            RendererMode = s.RendererMode;
++            GpuFilterLinear = s.GpuFilterLinear;
++            GpuDither = s.GpuDither;
++            Wide16x9 = s.Wide16x9;
++            PgxpMode = s.PgxpMode;
++            PgxpModeName = s.PgxpModeName;
++            PgxpSubpixel = s.PgxpSubpixel;
++            PgxpTexture = s.PgxpTexture;
++            PgxpDepth = s.PgxpDepth;
++            PgxpCull = s.PgxpCull;
++            PgxpVertexCache = s.PgxpVertexCache;
++            PgxpProjPrecision = s.PgxpProjPrecision;
++            PgxpColor = s.PgxpColor;
++            PgxpDisable2D = s.PgxpDisable2D;
++            PgxpTransparentDepth = s.PgxpTransparentDepth;
++            PgxpNormalizeDepth = s.PgxpNormalizeDepth;
++            PgxpCpu = s.PgxpCpu;
++            PgxpDepthThreshold = s.PgxpDepthThreshold;
++            PgxpDepthBias = s.PgxpDepthBias;
++            PgxpTolerance = s.PgxpTolerance;
++            PgxpOptionsGiven = s.PgxpOptionsGiven;
++            OutFilter = s.OutFilter;
++            Sharpen = s.Sharpen;
++            Gamma = s.Gamma;
++            Scanlines = s.Scanlines;
++            IntegerScale = s.IntegerScale;
++            OutAspect = s.OutAspect;
++            ShowRendererBadge = s.ShowRendererBadge;
++            TextureReplacements = s.TextureReplacements;
++            TextureDump = s.TextureDump;
++            TextureVramWrite = s.TextureVramWrite;
++            CnGuard = s.CnGuard;
++            TexturePackDir = s.TexturePackDir;
++            TextureSerial = s.TextureSerial;
++            TextureTitle = s.TextureTitle;
++            PostFxDisplay = s.PostFxDisplay;
++            PostFxInternal = s.PostFxInternal;
++            TextureOptionsGiven = s.TextureOptionsGiven;
++        }
++
++        internal static bool MatchesSnapshot(Snapshot s)
++        {
++            if (s == null) return true;
++            if (Scale != s.Scale || Fullscreen != s.Fullscreen || FpsLimit != s.FpsLimit ||
++                MasterVolume != s.MasterVolume || Muted != s.Muted || Hud != s.Hud ||
++                ShowFps != s.ShowFps || PanelKeyF10 != s.PanelKeyF10 || FontPath != s.FontPath ||
++                FastForwardSpeed != s.FastForwardSpeed || FastForwardHold != s.FastForwardHold ||
++                QuickSlot != s.QuickSlot || AutoStateOnExit != s.AutoStateOnExit || FastBoot != s.FastBoot ||
++                Language != s.Language || Memcard != s.Memcard || AudioBufferMs != s.AudioBufferMs ||
++                SpuBackend != s.SpuBackend || AudioOutput != s.AudioOutput || AudioBuffers != s.AudioBuffers ||
++                BtCapfix != s.BtCapfix || ZeroCopy != s.ZeroCopy ||
++                CheatMoney != s.CheatMoney || CheatExp != s.CheatExp ||
++                CheatNoEncounter != s.CheatNoEncounter || CheatDrop100 != s.CheatDrop100 ||
++                RendererMode != s.RendererMode || GpuFilterLinear != s.GpuFilterLinear ||
++                GpuDither != s.GpuDither || Wide16x9 != s.Wide16x9 || PgxpMode != s.PgxpMode ||
++                PgxpModeName != s.PgxpModeName || PgxpSubpixel != s.PgxpSubpixel ||
++                PgxpTexture != s.PgxpTexture || PgxpDepth != s.PgxpDepth || PgxpCull != s.PgxpCull ||
++                PgxpVertexCache != s.PgxpVertexCache || PgxpProjPrecision != s.PgxpProjPrecision ||
++                PgxpColor != s.PgxpColor || PgxpDisable2D != s.PgxpDisable2D ||
++                PgxpTransparentDepth != s.PgxpTransparentDepth || PgxpNormalizeDepth != s.PgxpNormalizeDepth ||
++                PgxpCpu != s.PgxpCpu || PgxpDepthThreshold != s.PgxpDepthThreshold ||
++                PgxpDepthBias != s.PgxpDepthBias || PgxpTolerance != s.PgxpTolerance ||
++                PgxpOptionsGiven != s.PgxpOptionsGiven ||
++                OutFilter != s.OutFilter || Sharpen != s.Sharpen || Gamma != s.Gamma ||
++                Scanlines != s.Scanlines || IntegerScale != s.IntegerScale ||
++                OutAspect != s.OutAspect || ShowRendererBadge != s.ShowRendererBadge ||
++                TextureReplacements != s.TextureReplacements || TextureDump != s.TextureDump ||
++                TextureVramWrite != s.TextureVramWrite || CnGuard != s.CnGuard ||
++                TexturePackDir != s.TexturePackDir || TextureSerial != s.TextureSerial ||
++                TextureTitle != s.TextureTitle || PostFxDisplay != s.PostFxDisplay ||
++                PostFxInternal != s.PostFxInternal || TextureOptionsGiven != s.TextureOptionsGiven)
++                return false;
++            for (int i = 0; i < 16; i++)
++            {
++                List<Keys> a = Bindings[i];
++                List<Keys> b = s.Bindings[i];
++                int ac = a == null ? 0 : a.Count;
++                int bc = b == null ? 0 : b.Count;
++                if (ac != bc) return false;
++                for (int j = 0; j < ac; j++) if (a[j] != b[j]) return false;
++            }
++            return true;
++        }
++
++        // 面板"恢复默认"：重置持久化设置，但保留本次启动的渲染器探测/回退运行期状态。
++        internal static void ResetDefaultsPreservingRuntime()
++        {
++            int ra = RendererActive;
++            bool rcf = RendererCliForced;
++            bool gpd = GpuProbeDone;
++            bool ga = GpuAvailable;
++            bool gf = GpuFallback;
++            ResetDefaults();
++            RendererActive = ra;
++            RendererCliForced = rcf;
++            GpuProbeDone = gpd;
++            GpuAvailable = ga;
++            GpuFallback = gf;
++        }
++
+         public static string PadLabel(int pad)
+         {
+             if (pad < 0 || pad > 15) return "?";
+@@ -1631,8 +1919,9 @@
+             "DgAAAAAAAAAJCQkGBgICAAAAAAAAAAsLCwsGBgYAAAAAAAAACQkGAgYJCQAAAAAAAAAJCQkGBgICAwAAAAAAAA8IBAICAQ8AAAAA" +
+             "AgICAgIBAgICAgIAAAABAQEBAQEBAQEBAQEAAAECAgICAgICAgIBAAAACgUAAAAAAAAAAAAAAA==";
+ 
++        // CJK: existing panel glyphs preserved byte-for-byte; new confirm/page glyphs appended
+         const string CjkB64 =
+-            "xAAJTgAAAP8AAAB+AAAAAP8ACk4AAAgICAh4CAgICAj/AAtOAAD/CAgYKChICAgICAANTgAA/xAICCxKiwgICAgALU4AAAgI/4mJ" +
++            "2wAJTgAAAP8AAAB+AAAAAP8ACk4AAAgICAh4CAgICAj/AAtOAAD/CAgYKChICAgICAANTgAA/xAICCxKiwgICAgALU4AAAgI/4mJ" +
+             "iYn/CAgIADtOAAAICP8ICAh+CAgI/wCOTgAAfggICAj/CAgICAwAxU4AAPqKiopLSjIiMkqKAOROAAAIGCb/AAB/SEhoCAD2TgAA" +
+             "Kir6JiMi/iIiIiIAOE8AACIi+qqr+qqq+iIiAE9PAAASIvoiIyL6IiIi+gBZTwAACBgm/wgI/wgqywwAXE8AAAr6Ghr3EhLyEhIS" +
+             "AN1PAAB6Skp6I/pqamqqIgDuTwAAEnJaJt8mNkY2hnIADVAAABL+Sir/Av6Ghob+AKhQAACq+mL+Kyr6quqq7gBlUQAADggICBgY" +
+@@ -1673,7 +1962,12 @@
+             "0ZEAAAgYJv8ICP8ISir/ALGUAABipuE45zqiZ6LSjgAAlQAAqmoh+Iv6ivuKiuoAEJUAAEo2eUhPSno3MrLuAC6VAAAicm34Z34q" +
+             "ey4q9gDtlQAA/YKgob+xqamnofkAUJYAAHtLS3tLS3srq1mNAPaWAAD/CP+vmSb/AP+I6AAAlwAA/wj/ia8A/wj/peUAWZcAAGJf" +
+             "In5i/2Z+JiY2AGKXAAD/CP+lpb2lvaWl/wDzlwAACH4kJP8AfkJ+Qn4AkZgAAPQu9paftLa1uGyTAJiYAAD/Kf+Zv7Kzv2OT/QCM" +
+-            "mgAAIzJLi3sHrLZ3BP4A2JoAAAj/Ij4A/4G9pb3hAAj/AACAQCAgICAgICBAgAAJ/wAAAQICAgQEBAICAgEA";
++            "mgAAIzJLi3sHrLZ3BP4A2JoAAAj/Ij4A/4G9pb3hAAj/AACAQCAgICAgICBAgAAJ/wAAAQICAgQEBAICAgEAJlQAAP8QCC7LCAB+" +
++            "QkJ+AJpbAAAI/4GBfggKegoO+QAKXwAAK+J/ay/7ACL/IiIAYmAAAAr6Ci+7ayoqamqaAOliAAD6iksyyiL7IvoiIwCkZAAAKj77" +
++            "rqK6u1paursAOWUAACAn9FxXUVEhJVeIAC9mAAB+Qn5CfgD/CHoK/QD0ZgAA/wh+Sn5KfgoKDHsAZGsAACQmpmYuJiampq7nAEJs" +
++            "AAAoSP8ISioIKipKjQBueAAAd0r6rv6vrv6urugApIsAACEiICMiMjIySkqLAAmQAAAZehQQ/yoqqu4C/wDYngAAP7U/9T8kPyR/" +
++            "YJsAH/8AAAAMEhIICAgACAgAAIZOAAB/QCAgEAgICAgIDABNUgAAIiT/AE5aXlpeSm4AU18AAEpKKgj/gID/gID/AB9hAABg/yFv" +
++            "YS+r7whmvQCCZgAAwj8S/zI/KkJ+Qn4A0I8AAHkCAPwTCkpKvgL/AAGVAACqaiH4i6qqqyIyygA=";
+         // font2 ASCII 12x13 1bpp (2 bytes/row, 26B/glyph)
+         const string F2AsciiB64 =
+             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAAABAAEAAAAAAAAAAAAFAAUAAAAAAAAAAAAAAAAAAAAA" +
+@@ -1709,9 +2003,9 @@
+             "CgAKAAQABAAAAAAAAAAAAAAAAAAVABUAFQAVAA4ACgAKAAAAAAAAAAAAAAAAABEAEQAKAAQACgARABEAAAAAAAAAAAAAAAAAEQAR" +
+             "ABEACgAKAAQABAADAAAAAAAAAAAAAAAfABAACAAEAAIAAQAfAAAAAAAAAAQAAgACAAIAAgABAAIAAgACAAIABAAAAAAAAQABAAEA" +
+             "AQABAAEAAQABAAEAAQABAAEAAAABAAIAAgACAAIABAACAAIAAgACAAEAAAAAABYACQAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
+-        // font2 CJK 12x13 1bpp: u16 count + (u16 code + 26B)*
++        // font2 CJK 12x13 1bpp: u16 count + (u16 code + 26B)* (existing bytes preserved; new glyphs appended)
+         const string F2CjkB64 =
+-            "xAAJTgAAAAD/BwAAAAAAAP4DAAAAAAAAAAD/BwAACk4AACAAIAAgACAA4AMgACAAIAAgACAA/wcAAAtOAAD/BxAAEABQAJAAEAEQ" +
++            "2wAJTgAAAAD/BwAAAAAAAP4DAAAAAAAAAAD/BwAACk4AACAAIAAgACAA4AMgACAAIAAgACAA/wcAAAtOAAD/BxAAEABQAJAAEAEQ" +
+             "AhAAEAAQABAAAAANTgAA/wdAACAAMACoASQCIwQgACAAIAAgAAAALU4AACAAIAD/ByEEIQQhBCEE/wcgACAAIAAAADtOAAAQACAA" +
+             "/wcgACAAIAD+AyAAIAAgAP8HAACOTgAA/gMgACAAIAAgAP8HIAAgACAAIAA4AAAAxU4AAPQHFAQSBBIEIwIiAkIBggBCASICEgQA" +
+             "AOROAAAgAFAAjAH7BgAAAAD/AxACEAKQAxAAAAD2TgAAlACUAPIHigCDAIIA+geCAIIAggCCAAAAOE8AAIQAhADyB5IEkwTyB5IE" +
+@@ -1784,7 +2078,15 @@
+             "hAL/B4oC7gOKAI4AygAAAGKXAAD/ByAA/weJBIkE+QSJBPkEiQSJBP8HAADzlwAAIAD+A4gAiAD/BwAA/gMCAv4DAgL+AwAAkZgA" +
+             "AMgHOgHKB0oEfwRIBUoFSQVgBZgCRwQAAJiYAADfBxEB3wdRBF8FRAVFBV0FhQJHBPkHAACMmgAAhwBEASUCFQTlAw8AqARMBUsD" +
+             "CADuBwAA2JoAACAA/wcEAfwBAAD/BwEE+QSJBPkEAQcAAAj/AAAABAACAAEAAYAAgACAAAABAAEAAgAEAAAJ/wAAAQACAAQABAAI" +
+-            "AAgACAAEAAQAAgABAAAA";
++            "AAgACAAEAAQAAgABAAAAJlQAAP8HQAAwAKwBIwYgAAAA/gMCAgIC/gMAAJpbAAAgAP8HAQQBBP4DIAAkAOQDJAAqAPEHAAAKXwAA" +
++            "lQCEB98ClQIfAdUGAAAEAf8HBAECAQAAYmAAACQA9AckAC0BdQWlAyQBJAGkApQCVAQAAOliAADyBxIEJwLCATIGhgDzB4IA8geC" +
++            "AIMAAACkZAAAIgH6AVcHugUCBXYFUwVyAlICcgVTBQAAOWUAAIAAjwDIB2gCTwJBAkECgQGJAU8CMAQAAC9mAAD+AwIC/gMCAv4D" +
++            "AAD/ByAA4gMmAPkHAAD0ZgAA/wcgAP4DIgL+AyIC/gMiACQAGADnAwAAZGsAAIgAigCKBIoCugGKAIoAigSKBLoEjwcAAEJsAAAg" +
++            "ASAC/wcgACICJAEgACQBJAEiAjkEAABueAAAzwMiAuIHrgTqB6sEqgTqB6oErgSQBgAApIsAAIEAggCAAIMAggBCAUIBQgEiAiYC" +
++            "EwQAAAmQAABRAPIDSABAAPsHIgEiASIFGgcCAP0HAADYngAAfwFJBVsByQd/AQgBfwEIAf8CgAJVBAAAH/8AAAAAOABEAEQAIAAQ" +
++            "ABAAAAAQABAAAAAAAIZOAAD/AwACAAGAAEAAIAAgACAAIAAgADgAAABNUgAABAGIAP8HAAAeAlICXgJSAl4CEgKaAwAAU18AACIC" +
++            "JAIkASAA/wcABAAE/wcABAAE/wcAAB9hAACAAv8HgQC9AoECPQElBb0GEACKAvkEAACCZgAABAbfAUIA3wdEAV8BJAECAv4DAgL+" +
++            "AwAA0I8AAPEDAgAAAPgHQwAiACICEgL6BQIA/QcAAAGVAACSBKYCgQDwBxcEkgSSBJcEggBCATYGAAA=";
+         public const int F2W = 12, F2H = 13;
+ 
+         byte[] f2ascii;                     // 95 * 26 字节（每行 2 字节，12 像素）
+@@ -2193,10 +2495,11 @@
+     // =====================================================================
+     public sealed class SettingsPanel
+     {
+-        public const int PageCount = 7;
++        public const int PageCount = 6;
++        // 页序（现代游戏顺序）：显示 -> 画面 -> 声音 -> 操作 -> 游戏 -> 作弊
++        // （原「关于」页删除；原「金手指」改名「作弊」并移到最后）
+         public static readonly string[] PageNames = new string[PageCount] {
+-            "\u663E\u793A", "\u58F0\u97F3", "\u64CD\u4F5C", "\u6E38\u620F", "\u5173\u4E8E", "\u91D1\u624B\u6307",
+-            "\u753B\u9762"
++            "\u663E\u793A", "\u753B\u9762", "\u58F0\u97F3", "\u64CD\u4F5C", "\u6E38\u620F", "\u4F5C\u5F0A"
+         };
+ 
+         // ---------------- 布局（游戏像素坐标） ----------------
+@@ -2229,6 +2532,72 @@
+         public volatile bool RequestQuickLoad;
+         public volatile bool RequestTextureReload;   // dstexturepost: page 6 row 18 action
+ 
++        // ---------------- 改动确认（暂存 / 保存更改？/ 动作项二次确认） ----------------
++        // 打开面板时取 Settings 快照；改动先即时预览生效但不写盘（dirty=true）。
++        // 关闭面板：无改动直接关；有改动弹「保存更改？」是/否/取消。
++        //   是=提交（win.cs 关闭时 SaveSettingsNow 写盘）；否=按快照回滚后关闭；取消=留在面板。
++        // 动作项（立即/读取存档、恢复默认、全部关闭作弊、重载纹理包）先弹自己的确认框。
++        enum ConfirmKind { None = 0, SaveChanges = 1, Action = 2 }
++        ConfirmKind confirm;
++        int confirmFocus;
++        string confirmTitle = "";
++        string confirmBody = "";
++        bool confirmDestructive;
++        Action confirmRun;
++        bool dirty;
++        Settings.Snapshot sessionStart;
++
++        // 弹窗状态（测试/脚本日志/截图用）
++        public bool ConfirmActive { get { return confirm != ConfirmKind.None; } }
++        public bool ConfirmIsSave { get { return confirm == ConfirmKind.SaveChanges; } }
++        public string ConfirmTitle { get { return ConfirmActive ? confirmTitle : ""; } }
++        public string ConfirmBody { get { return ConfirmActive ? confirmBody : ""; } }
++        public int ConfirmFocus { get { return confirmFocus; } }
++        public bool Dirty { get { return dirty; } }
++        public static int ConfirmOptionCountOf(bool saveDialog) { return saveDialog ? 3 : 2; }
++        public static string ConfirmOptionTextOf(bool saveDialog, int i)
++        {
++            if (saveDialog)
++            {
++                switch (i) { case 0: return "\u662F"; case 1: return "\u5426"; case 2: return "\u53D6\u6D88"; }
++                return "";
++            }
++            return i == 0 ? "\u662F" : (i == 1 ? "\u5426" : "");
++        }
++        public int ConfirmOptionCount { get { return ConfirmOptionCountOf(confirm == ConfirmKind.SaveChanges); } }
++        public string ConfirmOptionText(int i) { return ConfirmOptionTextOf(confirm == ConfirmKind.SaveChanges, i); }
++
++        // 弹窗几何（DrawTo 与自测共用同一份布局；弹窗是纯叠加，不改变面板布局）
++        public static void ConfirmDialogLayout(int cw, int ch, int optCount, int titleChars, int bodyChars,
++                                               out int x, out int y, out int w, out int h)
++        {
++            int cellW = PanelFonts.GlyphW;
++            int lineH = PanelFonts.GlyphH;
++            int titleW = titleChars * cellW;
++            int bodyW = bodyChars * cellW;
++            int optsW = 0;
++            for (int i = 0; i < optCount; i++)
++            {
++                string t = ConfirmOptionTextOf(optCount == 3, i);
++                optsW += t.Length * cellW;
++                if (i > 0) optsW += 12;
++            }
++            optsW += optCount * 10;          // 每个按钮前的光标区
++            int hintW = 25 * cellW;          // "◀▶ 选择   ENTER 确定   ESC 取消"
++            int contentW = titleW;
++            if (bodyW > contentW) contentW = bodyW;
++            if (optsW > contentW) contentW = optsW;
++            if (hintW > contentW) contentW = hintW;
++            w = contentW + PanelCanvas.BORDER * 2 + 12;
++            if (w > cw - 8) w = cw - 8;
++            if (w < 96) w = 96;
++            int rows = 1 + (bodyChars > 0 ? 1 : 0) + 1 + 1;   // 标题 + 正文 + 选项 + 提示
++            h = PanelCanvas.BORDER * 2 + 10 + rows * lineH + (rows - 1) * 6;
++            x = (cw - w) / 2;
++            y = (ch - h) / 2;
++            if (y < 8) y = 8;
++        }
++
+         // ---------------- 布局数值（自测/对齐检查用） ----------------
+         public static int MenuTextIndent { get { return TEXT_INDENT; } }
+         public static int OptionTextDy { get { return OPT_TEXT_DY; } }
+@@ -2260,15 +2629,12 @@
+         {
+             switch (page)
+             {
+-                case 0: return 5;
+-                case 1: return 5;      // 声音：主音量 / 静音 / SPU 后端 / 音频输出 / 缓冲深度（FINAL23）
+-                case 2: return 14;
+-                case 3: return 9;
+-                case 4: return 7;
+-                case 5: return 5;      // 金手指：金钱 / 经验 / 不遇敌 / 掉落100% / 全部关闭
+-                case 6: return 21;     // 画面：渲染器 / GPU 过滤 / 抖动 / 宽屏 / PGXP / 输出层 7 项 / HUD 标识
+-                                       //       + 纹理替换 4 项 + 后处理 2 项 + 重载纹理包（dstexturepost）
+-                                       //       + FINAL23 兼容性 2 项（战斗转场 capfix / 零拷贝）
++                case 0: return 5;      // 显示：缩放 / 全屏 / 帧率 / HUD / FPS
++                case 1: return 5;      // 画面：渲染器 / GPU 过滤 / GPU 抖动 / 宽屏 16:9 / PGXP
++                case 2: return 2;      // 声音：主音量 / 静音
++                case 3: return 14;     // 操作：14 个手柄键位映射
++                case 4: return 8;      // 游戏：快进 x2 / 槽位 / 存读档 / 退出自动存档 / 语言 / 恢复默认
++                case 5: return 5;      // 作弊：金钱 / 经验 / 不遇敌 / 掉落100% / 全部关闭
+                 default: return 0;
+             }
+         }
+@@ -2281,7 +2647,7 @@
+         {
+             switch (page)
+             {
+-                case 0:
++                case 0:     // 显示
+                     switch (i)
+                     {
+                         case 0: return "\u7A97\u53E3\u7F29\u653E";
+@@ -2291,20 +2657,27 @@
+                         case 4: return "FPS \u663E\u793A";
+                     }
+                     break;
+-                case 1:
++                case 1:     // 画面（精简：仅保留常用 5 项；displayfx/纹理/后处理/兼容项改由 INI/CLI 控制）
++                    switch (i)
++                    {
++                        case 0: return "\u6E32\u67D3\u5668";
++                        case 1: return "GPU \u8FC7\u6EE4";
++                        case 2: return "GPU \u6296\u52A8";
++                        case 3: return "\u5BBD\u5C4F 16:9";
++                        case 4: return "PGXP";
++                    }
++                    break;
++                case 2:     // 声音（精简：SPU 音色/音频输出/缓冲深度改由 INI/CLI 控制）
+                     switch (i)
+                     {
+                         case 0: return "\u4E3B\u97F3\u91CF";
+                         case 1: return "\u9759\u97F3";
+-                        case 2: return "SPU \u97F3\u8272";          // SPU 音色（FINAL23：原生 / 旧版）
+-                        case 3: return "\u97F3\u9891\u8F93\u51FA";  // 音频输出（独立线程 / 旧路径）
+-                        case 4: return "\u7F13\u51B2\u6DF1\u5EA6";  // 缓冲深度（3x2048 默认）
+                     }
+                     break;
+-                case 2:
++                case 3:     // 操作
+                     if (i >= 0 && i < ControlPads.Length) return Settings.PadLabel(ControlPads[i]);
+                     break;
+-                case 3:
++                case 4:     // 游戏（第 7 项为动作：恢复默认，Enter 弹确认框）
+                     switch (i)
+                     {
+                         case 0: return "\u5FEB\u8FDB\u500D\u7387";
+@@ -2314,23 +2687,10 @@
+                         case 4: return "\u8BFB\u53D6\u5B58\u6863";
+                         case 5: return "\u9000\u51FA\u81EA\u52A8\u5B58\u6863";
+                         case 6: return "\u8BED\u8A00";
+-                        case 7: return "\u8BB0\u5FC6\u5361";
+-                        case 8: return "\u8DF3\u8FC7 Logo";
++                        case 7: return "\u6062\u590D\u9ED8\u8BA4";
+                     }
+                     break;
+-                case 4:
+-                    switch (i)
+-                    {
+-                        case 0: return "DQ4 PC \u8BBE\u7F6E v1";
+-                        case 1: return "\u6784\u5EFA 2026-12-05";
+-                        case 2: return "\u5165\u53E3 \u6E38\u620F\u83DC\u5355";
+-                        case 3: return "\u914D\u7F6E save\\dq4pc.ini";
+-                        case 4: return "\u5FEB\u5B58 F5 \u5FEB\u8BFB F9";
+-                        case 5: return "F1 \u7F29\u653E F2 \u622A\u56FE";
+-                        case 6: return "ESC \u8FD4\u56DE\u6E38\u620F";
+-                    }
+-                    break;
+-                case 5:
++                case 5:     // 作弊（原金手指，移到最后）
+                     switch (i)
+                     {
+                         case 0: return "\u91D1\u94B1";
+@@ -2340,32 +2700,6 @@
+                         case 4: return "\u5168\u90E8\u5173\u95ED";
+                     }
+                     break;
+-                case 6:
+-                    switch (i)
+-                    {
+-                        case 0: return "\u6E32\u67D3\u5668";
+-                        case 1: return "GPU \u8FC7\u6EE4";
+-                        case 2: return "GPU \u6296\u52A8";
+-                        case 3: return "\u5BBD\u5C4F 16:9";
+-                        case 4: return "PGXP";
+-                        case 5: return "\u8F93\u51FA\u8FC7\u6EE4";
+-                        case 6: return "\u9510\u5316";
+-                        case 7: return "Gamma";
+-                        case 8: return "\u626B\u63CF\u7EBF";
+-                        case 9: return "\u6574\u6570\u7F29\u653E";
+-                        case 10: return "\u5BBD\u9AD8\u6BD4";
+-                        case 11: return "\u6E32\u67D3\u5668\u6807\u8BC6";
+-                        case 12: return "\u7EB9\u7406\u66FF\u6362";
+-                        case 13: return "\u7EB9\u7406\u8F6C\u50A8";
+-                        case 14: return "VRAM \u5199\u66FF\u6362";
+-                        case 15: return "\u4E2D\u6587\u7EB9\u7406\u4FDD\u62A4";
+-                        case 16: return "\u540E\u5904\u7406(\u663E\u793A)";
+-                        case 17: return "\u540E\u5904\u7406(\u5185\u90E8)";
+-                        case 18: return "\u91CD\u8F7D\u7EB9\u7406\u5305";
+-                        case 19: return "\u8F6C\u573A\u4FEE\u590D";  // 转场修复（FINAL22，重启生效）
+-                        case 20: return "\u96F6\u62F7\u8D1D";       // 零拷贝（重启生效）
+-                    }
+-                    break;
+             }
+             return "";
+         }
+@@ -2374,7 +2708,7 @@
+         {
+             switch (page)
+             {
+-                case 0:
++                case 0:     // 显示
+                     switch (i)
+                     {
+                         case 0: return "x" + Settings.Scale;
+@@ -2384,44 +2718,7 @@
+                         case 4: return OnOff(Settings.ShowFps);
+                     }
+                     break;
+-                case 1:
+-                    switch (i)
+-                    {
+-                        case 0: return Settings.MasterVolume.ToString(CultureInfo.InvariantCulture) + "%";
+-                        case 1: return OnOff(Settings.Muted);
+-                        case 2: return Settings.NormSpuBackend(Settings.SpuBackend) == "legacy" ? "\u65E7\u7248" : "\u539F\u751F";
+-                        case 3: return Settings.NormAudioOutput(Settings.AudioOutput) == "legacy" ? "\u65E7\u7248" : "\u72EC\u7ACB";
+-                        case 4: return Settings.NormAudioBuffers(Settings.AudioBuffers) + "x";
+-                    }
+-                    break;
+-                case 2:
+-                    if (i >= 0 && i < ControlPads.Length) return KeyDisplay(ControlPads[i]);
+-                    break;
+-                case 3:
+-                    switch (i)
+-                    {
+-                        case 0: return "x" + Settings.FastForwardSpeed;
+-                        case 1: return Settings.FastForwardHold ? "\u6309\u4F4F" : "\u5207\u6362";
+-                        case 2: return Settings.QuickSlot.ToString(CultureInfo.InvariantCulture);
+-                        case 3: return "F5";
+-                        case 4: return "F9";
+-                        case 5: return OnOff(Settings.AutoStateOnExit);
+-                        case 6: return Settings.Language == "cn" ? "\u4E2D\u6587" : "\u65E5\u6587";
+-                        case 7: return Settings.Memcard.Length > 0 ? Settings.Memcard : "\u547D\u4EE4\u884C";
+-                        case 8: return OnOff(Settings.FastBoot);
+-                    }
+-                    break;
+-                case 5:
+-                    switch (i)
+-                    {
+-                        case 0: return CheatModeLabel(Settings.CheatMoney);
+-                        case 1: return CheatModeLabel(Settings.CheatExp);
+-                        case 2: return OnOff(Settings.CheatNoEncounter);
+-                        case 3: return OnOff(Settings.CheatDrop100);
+-                        case 4: return "";
+-                    }
+-                    break;
+-                case 6:
++                case 1:     // 画面
+                     switch (i)
+                     {
+                         case 0:
+@@ -2443,23 +2740,39 @@
+                                 return "\u5F00";
+                             }
+                         case 4: return PgxpModeLabel(Settings.PgxpMode);
+-                        case 5: return OutFilterLabel(Settings.OutFilter);
+-                        case 6: return Settings.Sharpen.ToString("F1", CultureInfo.InvariantCulture);
+-                        case 7: return Settings.Gamma.ToString("F1", CultureInfo.InvariantCulture);
+-                        case 8: return OnOff(Settings.Scanlines);
+-                        case 9: return OnOff(Settings.IntegerScale);
+-                        case 10: return Settings.OutAspect == "stretch" ? "\u62C9\u4F38" : "\u9002\u5E94";
+-                        case 11: return OnOff(Settings.ShowRendererBadge);
+-                        // dstexturepost: texture replacement / postprocessing
+-                        case 12: return OnOff(Settings.TextureReplacements);
+-                        case 13: return OnOff(Settings.TextureDump);
+-                        case 14: return OnOff(Settings.TextureVramWrite);
+-                        case 15: return OnOff(Settings.CnGuard);
+-                        case 16: return PostFxLabel(Settings.PostFxDisplay);
+-                        case 17: return PostFxLabel(Settings.PostFxInternal);
+-                        case 18: return "";
+-                        case 19: return OnOff(Settings.BtCapfix);
+-                        case 20: return OnOff(Settings.ZeroCopy);
++                    }
++                    break;
++                case 2:     // 声音
++                    switch (i)
++                    {
++                        case 0: return Settings.MasterVolume.ToString(CultureInfo.InvariantCulture) + "%";
++                        case 1: return OnOff(Settings.Muted);
++                    }
++                    break;
++                case 3:     // 操作
++                    if (i >= 0 && i < ControlPads.Length) return KeyDisplay(ControlPads[i]);
++                    break;
++                case 4:     // 游戏
++                    switch (i)
++                    {
++                        case 0: return "x" + Settings.FastForwardSpeed;
++                        case 1: return Settings.FastForwardHold ? "\u6309\u4F4F" : "\u5207\u6362";
++                        case 2: return Settings.QuickSlot.ToString(CultureInfo.InvariantCulture);
++                        case 3: return "F5";
++                        case 4: return "F9";
++                        case 5: return OnOff(Settings.AutoStateOnExit);
++                        case 6: return Settings.Language == "cn" ? "\u4E2D\u6587" : "\u65E5\u6587";
++                        case 7: return "";
++                    }
++                    break;
++                case 5:     // 作弊
++                    switch (i)
++                    {
++                        case 0: return CheatModeLabel(Settings.CheatMoney);
++                        case 1: return CheatModeLabel(Settings.CheatExp);
++                        case 2: return OnOff(Settings.CheatNoEncounter);
++                        case 3: return OnOff(Settings.CheatDrop100);
++                        case 4: return "";
+                     }
+                     break;
+             }
+@@ -2505,7 +2818,7 @@
+             switch (mode)
+             {
+                 case 1: return "\u5F00";
+-                case 2: return "\u5F00+\u5E73\u6ED1";
++                case 2: return "\u5F00";            // 旧 INI 的 on+smooth 与 on 等价：面板统一显示"开"
+                 case 3: return "\u5F00+\u88C1\u526A";
+                 default: return "\u5173\u95ED";
+             }
+@@ -2520,11 +2833,14 @@
+         }
+ 
+         // 无可用 GL 时 GPU 相关行灰显（渲染器 / GPU 过滤 / GPU 抖动）
++        // 画面页灰显：渲染器 CLI 锁定 / GPU 过滤抖动仅 GPU 路径 / 宽屏仅软件路径。
++        // （灰显只表示"当前运行时改了暂时无感"，行仍可改，INI 会保存给下次启动。）
+         static bool GraphicsRowDim(int i)
+         {
+-            if (!Settings.GpuProbeDone || Settings.GpuAvailable) return false;
+-            if (Settings.RendererActive != 0) return false;
+-            return i >= 0 && i <= 2;
++            if (i == 0) return Settings.RendererCliForced;
++            if (i == 1 || i == 2) return Settings.RendererActive == 0 && Settings.RendererMode != "gpu";
++            if (i == 3) return Settings.RendererActive != 0;
++            return false;
+         }
+ 
+         // 键名紧凑显示（8x14 点阵下尽量不超宽）
+@@ -2561,8 +2877,8 @@
+ 
+         public bool IsAction(int i)
+         {
+-            return (Page == 3 && (i == 3 || i == 4)) || (Page == 5 && i == 4) ||
+-                   (Page == 6 && i == 18);
++            // 动作行（Enter 先弹独立确认）：游戏页 立即存档/读取存档/恢复默认；作弊页 全部关闭。
++            return (Page == 4 && (i == 3 || i == 4 || i == 7)) || (Page == 5 && i == 4);
+         }
+ 
+         // ---------------- 面板生命周期 ----------------
+@@ -2575,17 +2891,136 @@
+             Scroll = 0;
+             Focus = 0;
+             Capture = false;
++            CapturePad = -1;
+             Message = "";
+             MessageUntil = 0;
+             RequestQuickSave = false;
+             RequestQuickLoad = false;
++            RequestTextureReload = false;
++            // 会话快照：关闭面板时"是"提交（写盘由 win.cs 完成），"否"回滚到这里。
++            sessionStart = Settings.CaptureSnapshot();
++            dirty = false;
++            confirm = ConfirmKind.None;
++            confirmFocus = 0;
++            confirmTitle = "";
++            confirmBody = "";
++            confirmRun = null;
+         }
+ 
+         public void Close()
+         {
+             Open = false;
+             Capture = false;
++            CapturePad = -1;
+             Message = "";
++            confirm = ConfirmKind.None;
++            confirmFocus = 0;
++            confirmTitle = "";
++            confirmBody = "";
++            confirmRun = null;
++            sessionStart = null;
++            dirty = false;
++        }
++
++        // ---------------- 改动确认（暂存 / 保存更改？/ 动作项二次确认） ----------------
++        /// <summary>重新对照打开面板时的快照计算 dirty（改动后又改回原值 = 不脏）。</summary>
++        void SyncDirty()
++        {
++            if (sessionStart == null) { dirty = false; return; }
++            dirty = !Settings.MatchesSnapshot(sessionStart);
++        }
++
++        /// <summary>ESC/×（分类窗）或外部"关闭"请求：true=已关闭；false=弹出了保存确认框。</summary>
++        public bool RequestClose()
++        {
++            if (!Open) return true;
++            if (confirm != ConfirmKind.None) return false;
++            if (Capture) { Capture = false; CapturePad = -1; Message = ""; }
++            SyncDirty();
++            if (!dirty) { Close(); return true; }
++            confirm = ConfirmKind.SaveChanges;
++            confirmTitle = "\u4FDD\u5B58\u66F4\u6539\uFF1F";
++            confirmBody = "";
++            confirmDestructive = false;
++            confirmRun = null;
++            confirmFocus = 0;                 // 默认"是"
++            return false;
++        }
++
++        /// <summary>打开动作项确认框（是/否）；破坏性动作默认焦点在"否"。</summary>
++        void BeginAction(string title, string body, bool destructive, Action run)
++        {
++            confirm = ConfirmKind.Action;
++            confirmTitle = title;
++            confirmBody = body == null ? "" : body;
++            confirmDestructive = destructive;
++            confirmRun = run;
++            confirmFocus = destructive ? 1 : 0;
++        }
++
++        void ConfirmCancel()
++        {
++            confirm = ConfirmKind.None;
++            confirmFocus = 0;
++            confirmTitle = "";
++            confirmBody = "";
++            confirmRun = null;
++        }
++
++        void ConfirmChoose()
++        {
++            if (confirm == ConfirmKind.SaveChanges)
++            {
++                if (confirmFocus == 0)
++                {
++                    // 是 = 提交：保留会话内改动，关闭后由 win.cs 的 CloseSettingsPanel 写盘。
++                    Close();
++                }
++                else if (confirmFocus == 1)
++                {
++                    // 否 = 丢弃：回滚到打开面板时的快照，再关闭（关闭时写回旧值）。
++                    Settings.RestoreSnapshot(sessionStart);
++                    confirm = ConfirmKind.None;
++                    dirty = false;
++                    FireChanged();
++                    Close();
++                }
++                else
++                {
++                    ConfirmCancel();          // 取消 = 留在面板
++                }
++                return;
++            }
++            bool apply = (confirmFocus == 0);  // 动作确认：是=执行；否=什么都不做
++            Action run = confirmRun;
++            string title = confirmTitle;
++            ConfirmCancel();
++            if (apply && run != null)
++            {
++                try { run(); }
++                catch (Exception e) { Log.Warn("[panel] action failed (" + title + "): " + e.Message); }
++                SyncDirty();
++            }
++        }
++
++        bool HandleConfirmKey(Keys k)
++        {
++            int n = ConfirmOptionCount;
++            if (k == Keys.Left || k == Keys.Up) { confirmFocus = (confirmFocus + n - 1) % n; return true; }
++            if (k == Keys.Right || k == Keys.Down) { confirmFocus = (confirmFocus + 1) % n; return true; }
++            if (k == Keys.Enter || k == Keys.Space) { ConfirmChoose(); return true; }
++            if (k == Keys.Escape) { ConfirmCancel(); return true; }
++            return true;   // 模态：吞掉其它键，避免误改面板
++        }
++
++        // 游戏页「恢复默认」动作：真正 ResetDefaults（保留运行期渲染器探测状态），
++        // 立即预览生效（不写盘），关闭时仍需"保存更改？"确认。
++        void ResetAllSettings()
++        {
++            Settings.ResetDefaultsPreservingRuntime();
++            FireChanged();
++            SyncDirty();
++            ShowMessage("\u5DF2\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E", 1400);
+         }
+ 
+         public void ShowMessage(string s, int ms)
+@@ -2607,6 +3042,7 @@
+         public bool HandleKey(Keys k)
+         {
+             if (!Open) return false;
++            if (confirm != ConfirmKind.None) return HandleConfirmKey(k);
+             if (Capture) return HandleCaptureKey(k);
+ 
+             if (Focus == 0)
+@@ -2625,11 +3061,10 @@
+                 }
+                 if (k == Keys.Enter)
+                 {
+-                    if (Page == 3) { /* 游戏页直接进选项 */ }
+                     Focus = 1;
+                     return true;
+                 }
+-                if (k == Keys.Escape) { Close(); return true; }
++                if (k == Keys.Escape) { RequestClose(); return true; }
+                 return true;
+             }
+ 
+@@ -2653,13 +3088,12 @@
+             }
+             if (k == Keys.Right)
+             {
+-                if (Page != 4 && !IsAction(Row)) Adjust(Row, 1);
++                if (!IsAction(Row)) Adjust(Row, 1);
+                 return true;
+             }
+             if (k == Keys.Enter || k == Keys.Space)
+             {
+-                if (Page == 4) return true;
+-                if (Page == 2) { BeginCapture(); return true; }
++                if (Page == 3) { BeginCapture(); return true; }
+                 if (IsAction(Row)) { Activate(Row); return true; }
+                 Adjust(Row, 1);
+                 return true;
+@@ -2712,6 +3146,7 @@
+             }
+             Capture = false;
+             FireChanged();
++            SyncDirty();
+             ShowMessage("\u5DF2\u8BBE\u7F6E " + KeyName(k), 1200);
+             return true;
+         }
+@@ -2743,52 +3178,50 @@
+ 
+         public void Adjust(int i, int dir)
+         {
+-            if (dir >= 0) Adjust(i);
+-            else
+-            {
+-                // 左方向 = 反向步进（用于音量/槽位等），其余项与确认键一致循环
+-                switch (Page)
+-                {
+-                    case 0:
+-                        if (i == 0) { int sc = Settings.Scale - 1; if (sc < 1) sc = 4; Settings.Scale = sc; }
+-                        else Adjust(i);
+-                        break;
+-                    case 1:
+-                        if (i == 0) { int v = Settings.MasterVolume - 10; if (v < 0) v = 100; Settings.MasterVolume = v; }
+-                        else Adjust(i);
+-                        break;
+-                    case 3:
+-                        if (i == 0)
+-                        {
+-                            int[] vals = new int[] { 1, 2, 4, 8 };
+-                            int idx = 0;
+-                            for (int k = 0; k < vals.Length; k++) if (vals[k] == Settings.FastForwardSpeed) idx = k;
+-                            Settings.FastForwardSpeed = vals[(idx + vals.Length - 1) % vals.Length];
+-                        }
+-                        else if (i == 2) { int q = Settings.QuickSlot - 1; if (q < 0) q = 9; Settings.QuickSlot = q; }
+-                        else Adjust(i);
+-                        break;
+-                    case 5:
+-                        if (i == 0) Settings.CheatMoney = CycleCheatMode(Settings.CheatMoney, -1);
+-                        else if (i == 1) Settings.CheatExp = CycleCheatMode(Settings.CheatExp, -1);
+-                        else Adjust(i);
+-                        break;
+-                    case 6:
+-                        AdjustGraphics(i, -1);
+-                        break;
+-                    default:
+-                        Adjust(i);
+-                        break;
+-                }
+-            }
+-            if (dir < 0) FireChanged();
++            if (dir >= 0) { Adjust(i); return; }
++            // 左方向 = 反向步进（用于缩放/音量/槽位/倍率），其余项与确认键一致循环
++            switch (Page)
++            {
++                case 0:
++                    if (i == 0) { int sc = Settings.Scale - 1; if (sc < 1) sc = 4; Settings.Scale = sc; }
++                    else Adjust(i);
++                    break;
++                case 2:
++                    if (i == 0) { int v = Settings.MasterVolume - 10; if (v < 0) v = 100; Settings.MasterVolume = v; }
++                    else Adjust(i);
++                    break;
++                case 4:
++                    if (i == 0)
++                    {
++                        int[] vals = new int[] { 1, 2, 4, 8 };
++                        int idx = 0;
++                        for (int k = 0; k < vals.Length; k++) if (vals[k] == Settings.FastForwardSpeed) idx = k;
++                        Settings.FastForwardSpeed = vals[(idx + vals.Length - 1) % vals.Length];
++                    }
++                    else if (i == 2) { int q = Settings.QuickSlot - 1; if (q < 0) q = 9; Settings.QuickSlot = q; }
++                    else Adjust(i);
++                    break;
++                case 5:
++                    if (i == 0) Settings.CheatMoney = CycleCheatMode(Settings.CheatMoney, -1);
++                    else if (i == 1) Settings.CheatExp = CycleCheatMode(Settings.CheatExp, -1);
++                    else Adjust(i);
++                    break;
++                case 1:
++                    AdjustGraphics(i, -1);
++                    break;
++                default:
++                    Adjust(i);
++                    break;
++            }
++            FireChanged();
++            SyncDirty();
+         }
+ 
+         public void Adjust(int i)
+         {
+             switch (Page)
+             {
+-                case 0:
++                case 0:     // 显示
+                     if (i == 0) { int s = Settings.Scale + 1; if (s > 4) s = 1; Settings.Scale = s; }
+                     else if (i == 1) Settings.Fullscreen = !Settings.Fullscreen;
+                     else if (i == 2)
+@@ -2801,31 +3234,14 @@
+                     else if (i == 3) Settings.Hud = !Settings.Hud;
+                     else if (i == 4) Settings.ShowFps = !Settings.ShowFps;
+                     break;
+-                case 1:
++                case 1:     // 画面（仅 0..4 行；其余 displayfx/纹理/后处理项已移出面板）
++                    AdjustGraphics(i, 1);
++                    break;
++                case 2:     // 声音
+                     if (i == 0) { int v = Settings.MasterVolume + 10; if (v > 100) v = 0; Settings.MasterVolume = v; }
+                     else if (i == 1) Settings.Muted = !Settings.Muted;
+-                    else if (i == 2)
+-                    {
+-                        // FINAL23：SPU 后端（启动器 --spu-compat 的 INI 等价项；重启生效）
+-                        Settings.SpuBackend = Settings.NormSpuBackend(Settings.SpuBackend) == "legacy" ? "native" : "legacy";
+-                        ShowMessage("SPU \u97F3\u8272: " + (Settings.SpuBackend == "legacy" ? "\u65E7\u7248" : "\u539F\u751F") + " (\u91CD\u542F\u751F\u6548)", 2200);
+-                    }
+-                    else if (i == 3)
+-                    {
+-                        // FINAL23 audiofix：独立输出线程 / FINAL21 旧路径（DQ4_AUDIO_OUTPUT；重启生效）
+-                        Settings.AudioOutput = Settings.NormAudioOutput(Settings.AudioOutput) == "legacy" ? "thread" : "legacy";
+-                        ShowMessage("\u97F3\u9891\u8F93\u51FA: " + (Settings.AudioOutput == "legacy" ? "\u65E7\u7248" : "\u72EC\u7ACB") + " (\u91CD\u542F\u751F\u6548)", 2200);
+-                    }
+-                    else if (i == 4)
+-                    {
+-                        // audiofix 设备队列预填深度（DQ4_AUDIO_BUFFERS；重启生效）
+-                        int b = Settings.NormAudioBuffers(Settings.AudioBuffers) + 1;
+-                        if (b > 4) b = 1;
+-                        Settings.AudioBuffers = b;
+-                        ShowMessage("\u7F13\u51B2\u6DF1\u5EA6: " + b + "x (\u91CD\u542F\u751F\u6548)", 1800);
+-                    }
+-                    break;
+-                case 3:
++                    break;
++                case 4:     // 游戏
+                     if (i == 0)
+                     {
+                         int[] vals = new int[] { 1, 2, 4, 8 };
+@@ -2838,9 +3254,8 @@
+                     else if (i == 5) Settings.AutoStateOnExit = !Settings.AutoStateOnExit;
+                     else if (i == 6)
+                     {
+-                        // 运行时中日文切换（下一帧边界由 LangToggle.OnFrame 执行）：
+-                        // 之前是 P1 占位（只写 INI、需重启），现在与 F8 同一机制即时生效。
+-                        // 面板打开期间游戏线程暂停，切换会在关闭面板后的下一帧应用（面板显示立即更新）。
++                        // 运行时中日文切换（下一帧边界由 LangToggle.OnFrame 执行）；面板期间游戏线程暂停，
++                        // 关闭面板后下一帧应用；面板显示立即更新。
+                         if (!LangToggle.Available) { Settings.Language = "jp"; }
+                         else
+                         {
+@@ -2849,19 +3264,16 @@
+                             LangToggle.RequestMode(targetCn);
+                         }
+                     }
+-                    else if (i == 8) Settings.FastBoot = !Settings.FastBoot;
+-                    break;
+-                case 5:
++                    break;
++                case 5:     // 作弊
+                     if (i == 0) Settings.CheatMoney = CycleCheatMode(Settings.CheatMoney, 1);
+                     else if (i == 1) Settings.CheatExp = CycleCheatMode(Settings.CheatExp, 1);
+                     else if (i == 2) Settings.CheatNoEncounter = !Settings.CheatNoEncounter;
+                     else if (i == 3) Settings.CheatDrop100 = !Settings.CheatDrop100;
+                     break;
+-                case 6:
+-                    AdjustGraphics(i, 1);
+-                    break;
+             }
+             FireChanged();
++            SyncDirty();
+         }
+ 
+         // 画面页条目：渲染器（重启生效）/ GPU 过滤/抖动 / 宽屏 / PGXP / 输出层（即时生效）
+@@ -2872,6 +3284,11 @@
+             {
+                 case 0:
+                     {
++                        if (Settings.RendererCliForced)
++                        {
++                            ShowMessage("\u6E32\u67D3\u5668: CLI \u9501\u5B9A (\u91CD\u542F\u751F\u6548)", 2000);
++                            return;
++                        }
+                         bool wantGpu = !(Settings.RendererMode == "gpu");
+                         if (wantGpu && !Settings.EnsureGpuProbe())
+                         {
+@@ -2900,8 +3317,11 @@
+                     break;
+                 case 4:
+                     {
++                        // 面板只提供 关 / 开 / 开+裁剪（旧的 on+smooth 与 on 等价，不再占一档）
+                         int m = Settings.PgxpMode;
+-                        m = fwd ? (m + 1) % 4 : (m + 3) % 4;
++                        if (m == 2) m = 1;
++                        if (fwd) m = (m == 0) ? 1 : (m == 1 ? 3 : 0);
++                        else m = (m == 0) ? 3 : (m == 1 ? 0 : 1);
+                         Settings.PgxpMode = m;
+                         ShowMessage(m == 0 ? "PGXP: \u5173\u95ED"
+                             : "PGXP: " + PgxpModeLabel(m) + " (\u6027\u80FD\u5F00\u9500\u9AD8)", 2000);
+@@ -3000,29 +3420,42 @@
+ 
+         public void Activate(int i)
+         {
+-            if (Page == 3)
+-            {
+-                if (i == 3) RequestQuickSave = true;
+-                else if (i == 4) RequestQuickLoad = true;
++            if (Page == 4)
++            {
++                if (i == 3)
++                {
++                    BeginAction("\u7ACB\u5373\u5B58\u6863 SLOT " + Settings.QuickSlot + "\uFF1F", null, false, delegate
++                    {
++                        RequestQuickSave = true;
++                        ShowMessage("\u5DF2\u8BF7\u6C42\u7ACB\u5373\u5B58\u6863", 1400);
++                    });
++                }
++                else if (i == 4)
++                {
++                    BeginAction("\u8BFB\u53D6\u5B58\u6863 SLOT " + Settings.QuickSlot + "\uFF1F", "\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500", true, delegate
++                    {
++                        RequestQuickLoad = true;
++                        ShowMessage("\u5DF2\u8BF7\u6C42\u8BFB\u53D6\u5B58\u6863", 1400);
++                    });
++                }
++                else if (i == 7)
++                {
++                    BeginAction("\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E\uFF1F", "\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500", true, ResetAllSettings);
++                }
+             }
+             else if (Page == 5)
+             {
+                 if (i == 4)
+                 {
+-                    Settings.CheatMoney = 0;
+-                    Settings.CheatExp = 0;
+-                    Settings.CheatNoEncounter = false;
+-                    Settings.CheatDrop100 = false;
+-                    ShowMessage("\u5DF2\u5168\u90E8\u5173\u95ED", 1200);
+-                    FireChanged();
+-                }
+-            }
+-            else if (Page == 6)
+-            {
+-                if (i == 18)
+-                {
+-                    RequestTextureReload = true;
+-                    ShowMessage("\u6B63\u5728\u91CD\u8F7D\u7EB9\u7406\u5305...", 1200);
++                    BeginAction("\u5168\u90E8\u5173\u95ED\u4F5C\u5F0A\uFF1F", "\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500", true, delegate
++                    {
++                        Settings.CheatMoney = 0;
++                        Settings.CheatExp = 0;
++                        Settings.CheatNoEncounter = false;
++                        Settings.CheatDrop100 = false;
++                        FireChanged();
++                        ShowMessage("\u5DF2\u5168\u90E8\u5173\u95ED", 1200);
++                    });
+                 }
+             }
+         }
+@@ -3046,7 +3479,7 @@
+             PanelFonts f = Fonts;
+             if (f == null) f = PanelFonts.Load(null);
+ 
+-            // font2 一级菜单：窗口按内容重算（52px，左右边距各 border+pad），8x14 保持历史 64px
++            // font2 一级菜单：窗口按内容重算（6 个 2 字页名 -> 52px），8x14 保持历史 64px
+             int leftW = MenuFont2 ? MenuLeftWindowWidth() : 64;
+             int lCellW = MenuFont2 ? PanelFonts.F2W : PanelFonts.GlyphW;
+             int rCellW = OptionsFont2 ? PanelFonts.F2W : PanelFonts.GlyphW;
+@@ -3101,7 +3534,7 @@
+                 if (sel) c.DrawCursor(ox, oy + CUR_OFF, PanelCanvas.SEL_R, PanelCanvas.SEL_G, PanelCanvas.SEL_B);
+                 string label = RowLabelAt(Page, i);
+                 string value = RowValueAt(Page, i);
+-                bool dim = (Page == 4) || (Page == 6 && GraphicsRowDim(i));
++                bool dim = (Page == 1 && GraphicsRowDim(i));
+                 int tr = sel ? PanelCanvas.SEL_R : (dim ? PanelCanvas.DIM_R : PanelCanvas.TEXT_R);
+                 int tg = sel ? PanelCanvas.SEL_G : (dim ? PanelCanvas.DIM_G : PanelCanvas.TEXT_G);
+                 int tb = sel ? PanelCanvas.SEL_B : (dim ? PanelCanvas.DIM_B : PanelCanvas.TEXT_B);
+@@ -3152,6 +3585,60 @@
+                 DrawTextEx(c, f, ClipTextEx(f, Message, mw - 12, mCell), mx + PanelCanvas.BORDER + 5, my + PanelCanvas.BORDER + 5,
+                            PanelCanvas.SEL_R, PanelCanvas.SEL_G, PanelCanvas.SEL_B, OptionsFont2);
+             }
++
++            // 确认弹窗（纯叠加：不改变面板布局、不遮罩底色；弹窗区域外面板像素保持不变）
++            DrawConfirm(c, f);
++        }
++
++        // DQ 窗口皮肤的确认弹窗：标题 +（可选）正文 + 是/否(/取消) + 按键提示。
++        // 布局与自测共用 ConfirmDialogLayout；默认焦点由 RequestClose/BeginAction 决定。
++        void DrawConfirm(PanelCanvas c, PanelFonts f)
++        {
++            if (confirm == ConfirmKind.None) return;
++            bool save = (confirm == ConfirmKind.SaveChanges);
++            int optCount = save ? 3 : 2;
++            int titleChars = confirmTitle == null ? 0 : confirmTitle.Length;
++            int bodyChars = confirmBody == null ? 0 : confirmBody.Length;
++            int x, y, w, h;
++            ConfirmDialogLayout(c.W, c.H, optCount, titleChars, bodyChars, out x, out y, out w, out h);
++            c.DrawWindow(x, y, w, h);
++            int textX = x + PanelCanvas.BORDER + 5;
++            int rowY = y + PanelCanvas.BORDER + 5;
++            int innerW = w - PanelCanvas.BORDER * 2 - 10;
++            DrawTextEx(c, f, ClipTextEx(f, confirmTitle, innerW, PanelFonts.GlyphW),
++                       textX + (innerW - Math.Min(titleChars * PanelFonts.GlyphW, innerW)) / 2,
++                       rowY, PanelCanvas.SEL_R, PanelCanvas.SEL_G, PanelCanvas.SEL_B, false);
++            rowY += PanelFonts.GlyphH + 6;
++            if (bodyChars > 0)
++            {
++                DrawTextEx(c, f, ClipTextEx(f, confirmBody, innerW, PanelFonts.GlyphW),
++                           textX + (innerW - Math.Min(bodyChars * PanelFonts.GlyphW, innerW)) / 2,
++                           rowY, PanelCanvas.DIM_R, PanelCanvas.DIM_G, PanelCanvas.DIM_B, false);
++                rowY += PanelFonts.GlyphH + 6;
++            }
++            int optsW = 0;
++            for (int i = 0; i < optCount; i++) { optsW += ConfirmOptionText(i).Length * PanelFonts.GlyphW; if (i > 0) optsW += 12; }
++            optsW += optCount * 10;
++            int bx = x + (w - optsW) / 2;
++            for (int i = 0; i < optCount; i++)
++            {
++                string t = ConfirmOptionText(i);
++                bool sel = (i == confirmFocus);
++                if (sel) c.BlendRect(bx - 2, rowY - 1, 10 + t.Length * PanelFonts.GlyphW + 4, PanelFonts.GlyphH + 2,
++                                     PanelCanvas.HL_R, PanelCanvas.HL_G, PanelCanvas.HL_B, PanelCanvas.HL_A);
++                if (sel) c.DrawCursor(bx, rowY + 3, PanelCanvas.SEL_R, PanelCanvas.SEL_G, PanelCanvas.SEL_B);
++                DrawTextEx(c, f, t, bx + 10, rowY,
++                           sel ? PanelCanvas.SEL_R : PanelCanvas.TEXT_R,
++                           sel ? PanelCanvas.SEL_G : PanelCanvas.TEXT_G,
++                           sel ? PanelCanvas.SEL_B : PanelCanvas.TEXT_B, false);
++                bx += 10 + t.Length * PanelFonts.GlyphW + 12;
++            }
++            rowY += PanelFonts.GlyphH + 6;
++            string hint = "\u25C0\u25B6 \u9009\u62E9   ENTER \u786E\u5B9A   ESC \u53D6\u6D88";
++            int hw = Math.Min(hint.Length * PanelFonts.GlyphW, innerW);
++            DrawTextEx(c, f, ClipTextEx(f, hint, innerW, PanelFonts.GlyphW),
++                       textX + (innerW - hw) / 2, rowY,
++                       PanelCanvas.DIM_R, PanelCanvas.DIM_G, PanelCanvas.DIM_B, false);
+         }
+ 
+         static string ClipTextEx(PanelFonts f, string s, int maxW, int cellW)
+@@ -3404,7 +3891,7 @@
+             check(set5 && Settings.KeyToPad(Keys.T) == 13, "rebind Circle -> T works");
+             check(Settings.KeyToPad(Keys.X) == -1, "old Circle key X released");
+ 
+-            // 6) 面板导航状态机（两层窗口：分类 -> 选项）
++            // 6) 页面表 / 字体 / 布局 / 导航（6 页：关于已删除、金手指改名作弊并最后）
+             Settings.ResetDefaults();
+             PanelFonts pf = PanelFonts.Load(null);
+             check(pf.Loaded && pf.CjkCount > 0, "embedded 8x14 glyph font loaded");
+@@ -3415,28 +3902,95 @@
+                   "menu/options first-row cell bottoms align (2+13 = 1+14)");
+             check(2 * SettingsPanel.F2MenuCursorDy + SettingsPanel.CursorHeight ==
+                   2 * SettingsPanel.F2MenuTextDy + PanelFonts.F2H, "font2 cursor centered on text row");
+-            check(SettingsPanel.MenuLeftWindowWidth() == 52 + PanelFonts.F2W,
+-                  "font2 menu window width fits 3-char cheat label (64px)");
++            check(SettingsPanel.MenuLeftWindowWidth() == PanelCanvas.BORDER * 2 + PAD * 2 + SettingsPanel.MenuTextIndent + 2 * PanelFonts.F2W,
++                  "font2 menu window width = 6 all-2-char categories (52px)");
+             check(SettingsPanel.MenuLeftWindowWidth() - PanelCanvas.BORDER * 2 - PAD * 2 - SettingsPanel.MenuTextIndent
+-                  == 3 * PanelFonts.F2W, "font2 menu window border/padding symmetric (cheat page)");
++                  == 2 * PanelFonts.F2W, "font2 menu window border/padding symmetric");
++            check(SettingsPanel.PageCount == 6, "page count = 6 (about page removed)");
++            check(SettingsPanel.PageNames[0] == "\u663E\u793A" && SettingsPanel.PageNames[1] == "\u753B\u9762" &&
++                  SettingsPanel.PageNames[2] == "\u58F0\u97F3" && SettingsPanel.PageNames[3] == "\u64CD\u4F5C" &&
++                  SettingsPanel.PageNames[4] == "\u6E38\u620F" && SettingsPanel.PageNames[5] == "\u4F5C\u5F0A",
++                  "page order = display/graphics/sound/control/game/cheat");
++            bool noAbout = true;
++            for (int i = 0; i < SettingsPanel.PageCount; i++) if (SettingsPanel.PageNames[i] == "\u5173\u4E8E") noAbout = false;
++            check(noAbout, "about page removed");
+             bool names2 = true;
+-            for (int i = 0; i < SettingsPanel.PageCount; i++)
+-            {
+-                if (i == 5) continue;   // 金手指 3 chars
+-                if (SettingsPanel.PageNames[i].Length != 2) names2 = false;
+-            }
+-            check(names2, "all non-cheat category labels 2 chars -> column width stable");
+-            check(SettingsPanel.PageNames[5] == "\u91D1\u624B\u6307" && SettingsPanel.PageNames[6] == "\u753B\u9762",
+-                  "6th category = \u91D1\u624B\u6307 (cheat), 7th = \u753B\u9762 (graphics)");
++            for (int i = 0; i < SettingsPanel.PageCount; i++) if (SettingsPanel.PageNames[i].Length != 2) names2 = false;
++            check(names2, "all 6 category labels are 2 chars -> column width stable");
++            check(SettingsPanel.PageNames[5] == "\u4F5C\u5F0A" && SettingsPanel.PageNames[5] != "\u91D1\u624B\u6307",
++                  "cheat page renamed 金手指 -> 作弊");
++            check(SettingsPanel.RowCountAt(0) == 5 && SettingsPanel.RowCountAt(1) == 5 &&
++                  SettingsPanel.RowCountAt(2) == 2 && SettingsPanel.RowCountAt(3) == 14 &&
++                  SettingsPanel.RowCountAt(4) == 8 && SettingsPanel.RowCountAt(5) == 5,
++                  "row counts per page (display5/graphics5/sound2/control14/game8/cheat5)");
++            check(SettingsPanel.RowLabelAt(1, 0) == "\u6E32\u67D3\u5668" &&
++                  SettingsPanel.RowLabelAt(1, 1) == "GPU \u8FC7\u6EE4" &&
++                  SettingsPanel.RowLabelAt(1, 2) == "GPU \u6296\u52A8" &&
++                  SettingsPanel.RowLabelAt(1, 3) == "\u5BBD\u5C4F 16:9" &&
++                  SettingsPanel.RowLabelAt(1, 4) == "PGXP" && SettingsPanel.RowValueAt(1, 4) == "\u5173\u95ED",
++                  "graphics page pruned to common 5 rows (renderer/filter/dither/wide/PGXP)");
++            check(SettingsPanel.RowLabelAt(2, 0) == "\u4E3B\u97F3\u91CF" &&
++                  SettingsPanel.RowLabelAt(2, 1) == "\u9759\u97F3",
++                  "sound page pruned to volume/mute");
++            check(SettingsPanel.RowLabelAt(4, 6) == "\u8BED\u8A00" &&
++                  SettingsPanel.RowLabelAt(4, 7) == "\u6062\u590D\u9ED8\u8BA4" && SettingsPanel.RowValueAt(4, 7) == "",
++                  "game page row 6 = language, row 7 = 恢复默认 action");
++            bool noRemovedRows = true;
++            for (int p = 0; p < SettingsPanel.PageCount; p++)
++            {
++                for (int r = 0; r < SettingsPanel.RowCountAt(p); r++)
++                {
++                    string lb = SettingsPanel.RowLabelAt(p, r);
++                    if (lb == "\u8BB0\u5FC6\u5361" || lb == "\u8DF3\u8FC7 Logo" ||
++                        lb == "\u8F93\u51FA\u8FC7\u6EE4" || lb == "\u9510\u5316" || lb == "Gamma" ||
++                        lb == "\u626B\u63CF\u7EBF" || lb == "\u6574\u6570\u7F29\u653E" || lb == "\u5BBD\u9AD8\u6BD4" ||
++                        lb == "\u6E32\u67D3\u5668\u6807\u8BC6" || lb == "SPU \u97F3\u8272" ||
++                        lb == "\u97F3\u9891\u8F93\u51FA" || lb == "\u7F13\u51B2\u6DF1\u5EA6" ||
++                        lb == "\u8F6C\u573A\u4FEE\u590D" || lb == "\u96F6\u62F7\u8D1D" ||
++                        lb.IndexOf("\u7EB9\u7406", StringComparison.Ordinal) >= 0 ||
++                        lb.IndexOf("\u540E\u5904\u7406", StringComparison.Ordinal) >= 0)
++                        noRemovedRows = false;
++                }
++            }
++            check(noRemovedRows, "uncommon/experimental/texture/displayfx rows moved out of panel (INI/CLI kept)");
+             byte[] f2g;
+             check(pf.TryGet2('\u663e', out f2g) && f2g.Length == 26, "font2 12x13 glyph loaded");
+-            check(pf.F2CjkCount > 0 && pf.CjkCount > 0, "both glyph sets available");
++            check(pf.F2CjkCount == pf.CjkCount && pf.CjkCount > 0, "both glyph sets available with equal codepoint count");
++            Func<string, bool> glyphs8 = delegate(string s)
++            {
++                byte[] g;
++                for (int i = 0; i < s.Length; i++) if (!pf.TryGet(s[i], out g)) return false;
++                return true;
++            };
++            Func<string, bool> glyphs2 = delegate(string s)
++            {
++                byte[] g;
++                for (int i = 0; i < s.Length; i++) if (!pf.TryGet2(s[i], out g)) return false;
++                return true;
++            };
++            check(glyphs2("\u4F5C\u5F0A"), "font2 glyphs for 作弊 page name present");
++            check(glyphs8("\u4FDD\u5B58\u66F4\u6539\uFF1F") && glyphs8("\u662F") && glyphs8("\u5426") && glyphs8("\u53D6\u6D88"),
++                  "8x14 glyphs for save-changes dialog text present");
++            check(glyphs8("\u9009\u62E9") && glyphs8("\u786E\u5B9A"), "8x14 glyphs for dialog key hint present");
++            check(glyphs8("\u5168\u90E8\u5173\u95ED\u4F5C\u5F0A\uFF1F") &&
++                  glyphs8("\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E\uFF1F"), "8x14 glyphs for action dialog titles present");
++            check(glyphs8("\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500"), "8x14 glyphs for action dialog body present");
++            check(glyphs8("\u7ACB\u5373\u5B58\u6863 SLOT 0\uFF1F") && glyphs8("\u8BFB\u53D6\u5B58\u6863 SLOT 0\uFF1F"),
++                  "8x14 glyphs for save/load slot dialogs present");
++            check(glyphs8("\u5DF2\u8BF7\u6C42\u7ACB\u5373\u5B58\u6863") && glyphs8("\u5DF2\u8BF7\u6C42\u8BFB\u53D6\u5B58\u6863") &&
++                  glyphs8("\u5DF2\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E"),
++                  "8x14 glyphs for panel messages present");
++
+             SettingsPanel panel = new SettingsPanel();
+             panel.AttachFonts(pf);
+             panel.OpenPanel();
+             check(panel.Open && panel.Page == 0 && panel.Focus == 0, "panel opened: page 0 / category focus");
+             panel.HandleKey(Keys.Down);
+-            check(panel.Page == 1, "category Down -> page 1 (sound)");
++            check(panel.Page == 1 && SettingsPanel.PageNames[1] == "\u753B\u9762", "category Down -> page 1 (graphics)");
++            panel.HandleKey(Keys.Down);
++            check(panel.Page == 2, "category Down -> page 2 (sound)");
++            panel.HandleKey(Keys.Up);
++            check(panel.Page == 1, "category Up -> page 1 (graphics)");
+             panel.HandleKey(Keys.Up);
+             check(panel.Page == 0, "category Up -> page 0 (display)");
+             panel.HandleKey(Keys.Right);
+@@ -3455,43 +4009,35 @@
+             panel.HandleKey(Keys.Left);
+             check(panel.Focus == 0, "Left returns to category window");
+             panel.HandleKey(Keys.Escape);
+-            check(!panel.Open, "ESC in category window closes panel");
+-
+-            // 6b) FINAL23 兼容/回退项（声音页）：SPU 后端 / 音频输出路径 / 缓冲深度
++            check(panel.ConfirmActive && panel.ConfirmIsSave && panel.ConfirmFocus == 0 && panel.Open,
++                  "ESC with pending edits opens 保存更改？ dialog (default yes)");
++            panel.HandleKey(Keys.Right);
++            panel.HandleKey(Keys.Enter);
++            check(!panel.Open && !panel.ConfirmActive && Settings.Scale == 3 && Settings.FpsLimit == 60,
++                  "save dialog NO discards edits and closes panel");
++
++            // 6b) 声音页（第 3 页，精简为 2 行）：音量/静音；SPU 音色/输出/缓冲改由 INI/CLI 控制
+             Settings.ResetDefaults();
+             panel.OpenPanel();
+-            panel.Page = 1; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
+-            check(panel.RowCount == 5, "sound page has 5 rows (volume/mute/SPU/output/buffers)");
+-            check(SettingsPanel.RowLabelAt(1, 2) == "SPU \u97F3\u8272" &&
+-                  SettingsPanel.RowLabelAt(1, 3) == "\u97F3\u9891\u8F93\u51FA" &&
+-                  SettingsPanel.RowLabelAt(1, 4) == "\u7F13\u51B2\u6DF1\u5EA6", "sound page FINAL23 labels correct");
+-            check(SettingsPanel.RowValueAt(1, 2) == "\u539F\u751F" &&
+-                  SettingsPanel.RowValueAt(1, 3) == "\u72EC\u7ACB" &&
+-                  SettingsPanel.RowValueAt(1, 4) == "3x", "sound page FINAL23 defaults \u539F\u751F/\u72EC\u7ACB/3x");
+-            panel.Row = 2; panel.HandleKey(Keys.Enter);
+-            check(Settings.SpuBackend == "legacy" && SettingsPanel.RowValueAt(1, 2) == "\u65E7\u7248",
+-                  "sound page SPU row Enter: native -> legacy");
++            panel.Page = 2; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
++            check(panel.RowCount == 2, "sound page pruned to 2 rows (volume/mute)");
+             panel.HandleKey(Keys.Enter);
+-            check(Settings.SpuBackend == "native", "sound page SPU row Enter: legacy -> native");
+-            panel.Row = 3; panel.HandleKey(Keys.Enter);
+-            check(Settings.AudioOutput == "legacy" && SettingsPanel.RowValueAt(1, 3) == "\u65E7\u7248",
+-                  "sound page audio-output row Enter: thread -> legacy");
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.AudioOutput == "thread", "sound page audio-output row Enter: legacy -> thread");
+-            panel.Row = 4; panel.HandleKey(Keys.Enter);
+-            check(Settings.AudioBuffers == 4 && SettingsPanel.RowValueAt(1, 4) == "4x",
+-                  "sound page buffers row Enter: 3x -> 4x");
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.AudioBuffers == 1 && SettingsPanel.RowValueAt(1, 4) == "1x",
+-                  "sound page buffers row Enter: 4x -> 1x (wrap)");
++            check(Settings.MasterVolume == 0 && SettingsPanel.RowValueAt(2, 0) == "0%", "volume row Enter: 100 -> 0% (wrap)");
++            panel.Adjust(0, -1);
++            check(Settings.MasterVolume == 100, "volume row reverse adjust: 0 -> 100% (wrap)");
++            panel.Row = 1; panel.HandleKey(Keys.Enter);
++            check(Settings.Muted, "mute row Enter -> ON");
+             panel.HandleKey(Keys.Escape);
+             panel.HandleKey(Keys.Escape);
+-            check(!panel.Open, "sound page ESC closes panel");
++            check(panel.ConfirmActive, "sound page dirty ESC -> save dialog");
++            panel.HandleKey(Keys.Right); panel.HandleKey(Keys.Enter);
++            check(!panel.Open && !Settings.Muted && Settings.MasterVolume == 100,
++                  "sound page discard restores volume/mute");
+             Settings.ResetDefaults();
+ 
+-            // 7) 页内滚动：操作页 14 项 / 10 可视行
++            // 7) 页内滚动：操作页（第 4 页）14 项 / 10 可视行
+             panel.OpenPanel();
+-            panel.Page = 2; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
++            panel.Page = 3; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
+             for (int k = 0; k < 13; k++) panel.HandleKey(Keys.Down);
+             check(panel.Row == 13 && panel.Scroll == 4, "control page scroll: row 13 visible (scroll=4)");
+             check(panel.Row >= panel.Scroll && panel.Row < panel.Scroll + VISIBLE_ROWS,
+@@ -3499,8 +4045,8 @@
+             panel.HandleKey(Keys.Up);
+             check(panel.Row == 12, "control page scroll: Up moves selection back");
+ 
+-            // 8) 捕获模式 + 冲突提示 + 重绑
+-            panel.Page = 2; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
++            // 8) 捕获模式 + 冲突提示 + 重绑（操作页 = 第 4 页）
++            panel.Page = 3; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
+             panel.HandleKey(Keys.Enter);
+             check(panel.Capture && panel.CapturePad == 4, "capture mode for Up");
+             panel.HandleKey(Keys.F1);
+@@ -3509,10 +4055,14 @@
+             check(panel.Capture && panel.Message.IndexOf("\u51B2\u7A81") >= 0, "conflict message shown, capture stays");
+             panel.HandleKey(Keys.T);
+             check(!panel.Capture && Settings.Bindings[4].Count == 1 && Settings.Bindings[4][0] == Keys.T, "capture T -> Up rebound");
++            check(panel.Dirty, "rebind marks session dirty");
+             panel.HandleKey(Keys.Escape);
+             check(panel.Focus == 0 && panel.Open, "ESC in options window -> back to category window");
+             panel.HandleKey(Keys.Escape);
+-            check(!panel.Open, "ESC in category window -> closes panel");
++            check(panel.ConfirmActive, "dirty ESC in category window -> save dialog");
++            panel.HandleKey(Keys.Right); panel.HandleKey(Keys.Enter);
++            check(!panel.Open && Settings.Bindings[4].Count == 2 && Settings.Bindings[4][0] == Keys.Up,
++                  "discarding save dialog rolls back key binding");
+ 
+             // 9) 渲染冒烟：6 个分类都能画（异常即 FAIL）
+             try
+@@ -3541,7 +4091,7 @@
+                 check(false, "render pages: " + ex.Message);
+             }
+ 
+-            // 10) 金手指页（第 6 页）：4 个条目 + 全部关闭 + 配置持久化
++            // 10) 作弊页（第 6 页）：4 个条目 + 全部关闭（带确认）+ 配置持久化
+             Settings.ResetDefaults();
+             panel.OpenPanel();
+             panel.Page = 5; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
+@@ -3572,11 +4122,33 @@
+             panel.HandleKey(Keys.Down);
+             panel.HandleKey(Keys.Enter);
+             check(Settings.CheatDrop100, "drop_100 row Enter -> ON");
+-            panel.HandleKey(Keys.Down);
++            // 动作行「全部关闭」：先弹独立确认（破坏性默认焦点=否）
++            // 重开一个会话：打开面板时作弊值非默认 -> 确认关闭后 dirty=true（staged）
++            panel.Close();
++            Settings.ResetDefaults();
++            Settings.CheatMoney = 1; Settings.CheatExp = 2;
++            Settings.CheatNoEncounter = true; Settings.CheatDrop100 = true;
++            panel.OpenPanel();
++            panel.Page = 5; panel.Focus = 1; panel.Row = 4; panel.Scroll = 0;
+             check(panel.IsAction(4) && !panel.IsAction(0), "cheat page row 4 is an action (all off)");
+             panel.HandleKey(Keys.Enter);
++            check(panel.ConfirmActive && panel.ConfirmTitle == "\u5168\u90E8\u5173\u95ED\u4F5C\u5F0A\uFF1F" &&
++                  panel.ConfirmFocus == 1 && panel.ConfirmBody == "\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500",
++                  "all-off action opens confirmation (default NO)");
++            panel.HandleKey(Keys.Enter);   // 否
++            check(Settings.CheatExp == 2 && Settings.CheatNoEncounter && Settings.CheatDrop100 && !panel.ConfirmActive,
++                  "all-off action NO keeps cheats");
++            panel.HandleKey(Keys.Enter);
++            panel.HandleKey(Keys.Left);
++            check(panel.ConfirmFocus == 0, "all-off dialog focus moves to YES");
++            panel.HandleKey(Keys.Enter);
+             check(Settings.CheatMoney == 0 && Settings.CheatExp == 0 &&
+-                  !Settings.CheatNoEncounter && !Settings.CheatDrop100, "all-off action clears all cheats");
++                  !Settings.CheatNoEncounter && !Settings.CheatDrop100, "all-off action confirmed clears all cheats");
++            check(panel.Dirty, "all-off action marks pending (staged) changes");
++            panel.RequestClose();
++            check(panel.ConfirmActive && panel.ConfirmIsSave, "all-off staged changes -> close asks 保存更改？");
++            panel.HandleKey(Keys.Right); panel.HandleKey(Keys.Enter);
++            check(Settings.CheatMoney == 1 && !panel.Open, "all-off + save dialog NO -> rollback cheats");
+             Settings.CheatMoney = 1; Settings.CheatExp = 3;
+             Settings.CheatNoEncounter = true; Settings.CheatDrop100 = true;
+             check(Settings.BuildIniText().IndexOf("[cheats]") >= 0 &&
+@@ -3597,68 +4169,29 @@
+                   pf.TryGet('\u6389', out f2g) && pf.TryGet('\u843D', out f2g) &&
+                   pf.TryGet('\u5168', out f2g) && pf.TryGet('\u90E8', out f2g) &&
+                   pf.TryGet('\u95ED', out f2g), "8x14 glyphs for cheat labels present");
+-            check(pf.TryGet2('\u91D1', out f2g) && pf.TryGet2('\u624B', out f2g) && pf.TryGet2('\u6307', out f2g),
+-                  "font2 12x13 glyphs for 金手指 present");
+-
+-            // 11) 画面页（第 7 页）：渲染器/GPU 过滤/抖动/宽屏/PGXP/输出层 + [graphics] 持久化
++
++            // 11) 画面页（第 2 页，精简为 5 行）：渲染器/GPU 过滤/GPU 抖动/宽屏/PGXP
+             Settings.ResetDefaults();
+             Settings.GpuProbeDone = true;
+             Settings.GpuAvailable = true;
+             Settings.RendererActive = 0;
+             Settings.RendererCliForced = false;
+             panel.OpenPanel();
+-            panel.Page = 6; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
+-            check(panel.RowCount == 21, "graphics page has 21 rows (12 base + 7 dstexturepost + 2 FINAL23 compat)");
+-            check(SettingsPanel.RowLabelAt(6, 0) == "\u6E32\u67D3\u5668" &&
+-                  SettingsPanel.RowLabelAt(6, 1) == "GPU \u8FC7\u6EE4" &&
+-                  SettingsPanel.RowLabelAt(6, 2) == "GPU \u6296\u52A8" &&
+-                  SettingsPanel.RowLabelAt(6, 3) == "\u5BBD\u5C4F 16:9" &&
+-                  SettingsPanel.RowLabelAt(6, 4) == "PGXP" &&
+-                  SettingsPanel.RowLabelAt(6, 5) == "\u8F93\u51FA\u8FC7\u6EE4" &&
+-                  SettingsPanel.RowLabelAt(6, 6) == "\u9510\u5316" &&
+-                  SettingsPanel.RowLabelAt(6, 7) == "Gamma" &&
+-                  SettingsPanel.RowLabelAt(6, 8) == "\u626B\u63CF\u7EBF" &&
+-                  SettingsPanel.RowLabelAt(6, 9) == "\u6574\u6570\u7F29\u653E" &&
+-                  SettingsPanel.RowLabelAt(6, 10) == "\u5BBD\u9AD8\u6BD4" &&
+-                  SettingsPanel.RowLabelAt(6, 11) == "\u6E32\u67D3\u5668\u6807\u8BC6" &&
+-                  SettingsPanel.RowLabelAt(6, 12) == "\u7EB9\u7406\u66FF\u6362" &&
+-                  SettingsPanel.RowLabelAt(6, 13) == "\u7EB9\u7406\u8F6C\u50A8" &&
+-                  SettingsPanel.RowLabelAt(6, 14) == "VRAM \u5199\u66FF\u6362" &&
+-                  SettingsPanel.RowLabelAt(6, 15) == "\u4E2D\u6587\u7EB9\u7406\u4FDD\u62A4" &&
+-                  SettingsPanel.RowLabelAt(6, 16) == "\u540E\u5904\u7406(\u663E\u793A)" &&
+-                  SettingsPanel.RowLabelAt(6, 17) == "\u540E\u5904\u7406(\u5185\u90E8)" &&
+-                  SettingsPanel.RowLabelAt(6, 18) == "\u91CD\u8F7D\u7EB9\u7406\u5305", "graphics page labels correct");
+-            check(SettingsPanel.RowLabelAt(6, 19) == "\u8F6C\u573A\u4FEE\u590D" &&
+-                  SettingsPanel.RowLabelAt(6, 20) == "\u96F6\u62F7\u8D1D", "graphics page FINAL23 compat labels (\u8F6C\u573A\u4FEE\u590D/\u96F6\u62F7\u8D1D)");
+-            check(SettingsPanel.RowValueAt(6, 0) == "\u8F6F\u4EF6" &&
+-                  SettingsPanel.RowValueAt(6, 1) == "\u6700\u8FD1\u90BB" &&
+-                  SettingsPanel.RowValueAt(6, 2) == "\u5F00" &&
+-                  SettingsPanel.RowValueAt(6, 3) == "\u5173" &&
+-                  SettingsPanel.RowValueAt(6, 4) == "\u5173\u95ED" &&
+-                  SettingsPanel.RowValueAt(6, 5) == "\u6700\u8FD1\u90BB" &&
+-                  SettingsPanel.RowValueAt(6, 6) == "0.0" &&
+-                  SettingsPanel.RowValueAt(6, 7) == "1.0" &&
+-                  SettingsPanel.RowValueAt(6, 8) == "\u5173" &&
+-                  SettingsPanel.RowValueAt(6, 9) == "\u5173" &&
+-                  SettingsPanel.RowValueAt(6, 10) == "\u9002\u5E94" &&
+-                  SettingsPanel.RowValueAt(6, 11) == "\u5173" &&
+-                  SettingsPanel.RowValueAt(6, 12) == "\u5173" &&
+-                  SettingsPanel.RowValueAt(6, 13) == "\u5173" &&
+-                  SettingsPanel.RowValueAt(6, 14) == "\u5173" &&
+-                  SettingsPanel.RowValueAt(6, 15) == "\u5F00" &&
+-                  SettingsPanel.RowValueAt(6, 16) == "\u5173\u95ED" &&
+-                  SettingsPanel.RowValueAt(6, 17) == "\u5173\u95ED" &&
+-                  SettingsPanel.RowValueAt(6, 18) == "", "graphics page default values");
+-            check(SettingsPanel.RowValueAt(6, 19) == "\u5F00" &&
+-                  SettingsPanel.RowValueAt(6, 20) == "\u5F00", "graphics page FINAL23 compat defaults (capfix/zerocopy on)");
++            panel.Page = 1; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
++            check(panel.RowCount == 5, "graphics page pruned to 5 rows");
++            check(SettingsPanel.RowValueAt(1, 0) == "\u8F6F\u4EF6" &&
++                  SettingsPanel.RowValueAt(1, 1) == "\u6700\u8FD1\u90BB" &&
++                  SettingsPanel.RowValueAt(1, 2) == "\u5F00" &&
++                  SettingsPanel.RowValueAt(1, 3) == "\u5173" &&
++                  SettingsPanel.RowValueAt(1, 4) == "\u5173\u95ED", "graphics page default values");
+             panel.HandleKey(Keys.Enter);
+-            check(Settings.RendererMode == "gpu" && SettingsPanel.RowValueAt(6, 0) == "GPU(\u91CD\u542F)",
++            check(Settings.RendererMode == "gpu" && SettingsPanel.RowValueAt(1, 0) == "GPU(\u91CD\u542F)",
+                   "renderer row Enter: software -> GPU (restart required)");
+             panel.HandleKey(Keys.Enter);
+             check(Settings.RendererMode == "soft", "renderer row Enter: GPU -> software");
+             panel.HandleKey(Keys.Down);
+             panel.HandleKey(Keys.Enter);
+-            check(Settings.GpuFilterLinear && SettingsPanel.RowValueAt(6, 1) == "\u53CC\u7EBF\u6027", "GPU filter nearest -> linear");
++            check(Settings.GpuFilterLinear && SettingsPanel.RowValueAt(1, 1) == "\u53CC\u7EBF\u6027", "GPU filter nearest -> linear");
+             panel.HandleKey(Keys.Enter);
+             check(!Settings.GpuFilterLinear, "GPU filter linear -> nearest");
+             panel.HandleKey(Keys.Down);
+@@ -3669,101 +4202,46 @@
+             check(Settings.Wide16x9 && panel.Message.Length > 0, "wide16x9 on + outdoor-only hint message");
+             panel.HandleKey(Keys.Down);
+             panel.HandleKey(Keys.Enter);
+-            check(Settings.PgxpMode == 1 && SettingsPanel.RowValueAt(6, 4) == "\u5F00", "PGXP off -> on");
++            check(Settings.PgxpMode == 1 && SettingsPanel.RowValueAt(1, 4) == "\u5F00", "PGXP off -> on");
+             panel.HandleKey(Keys.Enter);
+-            check(Settings.PgxpMode == 2 && SettingsPanel.RowValueAt(6, 4) == "\u5F00+\u5E73\u6ED1", "PGXP on -> on+smooth");
++            check(Settings.PgxpMode == 3 && SettingsPanel.RowValueAt(1, 4) == "\u5F00+\u88C1\u526A",
++                  "PGXP on -> on+cull (smooth row removed)");
+             panel.HandleKey(Keys.Enter);
+-            check(Settings.PgxpMode == 3 && SettingsPanel.RowValueAt(6, 4) == "\u5F00+\u88C1\u526A", "PGXP smooth -> on+cull");
++            check(Settings.PgxpMode == 0 && SettingsPanel.RowValueAt(1, 4) == "\u5173\u95ED", "PGXP on+cull -> off");
++            Settings.PgxpMode = 2;
++            check(SettingsPanel.RowValueAt(1, 4) == "\u5F00", "legacy pgxp=smooth displays as 开");
++            panel.Adjust(4, 1);
++            check(Settings.PgxpMode == 3, "legacy smooth -> on+cull on next cycle");
++            panel.Adjust(4, -1);
++            check(Settings.PgxpMode == 1, "PGXP on+cull -> on (reverse adjust)");
++            Settings.PgxpMode = 0;
++            Settings.Wide16x9 = false;
++            // 生效路径灰显：GPU 行仅 GPU、宽屏仅软件；渲染器 CLI 锁定时只读
++            Settings.RendererActive = 0; Settings.RendererMode = "soft"; Settings.RendererCliForced = false;
++            check(GraphicsRowDim(1) && GraphicsRowDim(2), "GPU filter/dither dimmed on software path");
++            Settings.RendererActive = 1;
++            check(!GraphicsRowDim(1) && GraphicsRowDim(3), "width row dimmed on GPU path");
++            Settings.RendererActive = 0;
++            Settings.RendererCliForced = true;
++            check(GraphicsRowDim(0) && SettingsPanel.RowValueAt(1, 0) == "\u8F6F\u4EF6 CLI",
++                  "renderer row dim + CLI marker when CLI forced");
++            string modeBefore = Settings.RendererMode;
++            panel.Page = 1; panel.Focus = 1; panel.Row = 0;
+             panel.HandleKey(Keys.Enter);
+-            check(Settings.PgxpMode == 0, "PGXP cull -> off");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.OutFilter == "linear", "output filter nearest -> linear");
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.OutFilter == "bicubic", "output filter linear -> bicubic");
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.OutFilter == "nearest", "output filter bicubic -> nearest");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Math.Abs(Settings.Sharpen - 0.5) < 0.001, "sharpen 0.0 -> 0.5");
+-            panel.Adjust(6, -1);
+-            check(Math.Abs(Settings.Sharpen) < 0.001, "sharpen 0.5 -> 0.0 (reverse adjust)");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Math.Abs(Settings.Gamma - 1.1) < 0.001, "gamma 1.0 -> 1.1 (0.1 step)");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.Scanlines, "scanlines on");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.IntegerScale, "integer scale on");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.OutAspect == "stretch", "display aspect fit -> stretch");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.ShowRendererBadge, "HUD renderer badge on");
+-            // dstexturepost rows (12..18): toggles write Settings + persist flag,
+-            // row 18 is an action that asks the game thread to reload the pack.
+-            Settings.TextureOptionsGiven = false;
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.TextureReplacements && Settings.TextureOptionsGiven &&
+-                  SettingsPanel.RowValueAt(6, 12) == "\u5F00", "texture replacement row on");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.TextureDump && SettingsPanel.RowValueAt(6, 13) == "\u5F00", "texture dump row on");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.TextureVramWrite && SettingsPanel.RowValueAt(6, 14) == "\u5F00", "vram-write replacement row on");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(!Settings.CnGuard && SettingsPanel.RowValueAt(6, 15) == "\u5173", "CN texture guard row on -> off");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.PostFxDisplay == 1 && SettingsPanel.RowValueAt(6, 16) == "\u9510\u5316",
+-                  "postfx display off -> sharpen");
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.PostFxDisplay == 2 && SettingsPanel.RowValueAt(6, 16) == "CRT",
+-                  "postfx display sharpen -> crt");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(Settings.PostFxInternal == 1 && SettingsPanel.RowValueAt(6, 17) == "\u9510\u5316",
+-                  "postfx internal off -> sharpen (CRT skipped)");
+-            panel.RequestTextureReload = false;
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(panel.RequestTextureReload, "reload texture pack row raises RequestTextureReload");
+-            // FINAL23 兼容性行（19/20）：战斗转场 capfix / 零拷贝
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(!Settings.BtCapfix && SettingsPanel.RowValueAt(6, 19) == "\u5173",
+-                  "CAPFIX row Enter: on -> off");
+-            panel.HandleKey(Keys.Down);
+-            panel.HandleKey(Keys.Enter);
+-            check(!Settings.ZeroCopy && SettingsPanel.RowValueAt(6, 20) == "\u5173",
+-                  "ZEROCOPY row Enter: auto -> off");
+-            Settings.BtCapfix = true;
+-            Settings.ZeroCopy = true;
+-            Settings.TextureReplacements = false;
+-            Settings.TextureDump = false;
+-            Settings.TextureVramWrite = false;
+-            Settings.CnGuard = true;
+-            Settings.PostFxDisplay = 0;
+-            Settings.PostFxInternal = 0;
+-            Settings.TextureOptionsGiven = false;
+-            Settings.Wide16x9 = false;
++            check(Settings.RendererMode == modeBefore && panel.Message.IndexOf("CLI") >= 0,
++                  "CLI-locked renderer row is read-only with message");
++            Settings.RendererCliForced = false;
+ 
+             // 11b) 无可用 GL：渲染器行拒绝切到 GPU
+             Settings.GpuProbeDone = true;
+             Settings.GpuAvailable = false;
+             Settings.RendererMode = "soft";
+-            panel.Page = 6; panel.Focus = 1; panel.Row = 0;
++            panel.Page = 1; panel.Focus = 1; panel.Row = 0;
+             panel.HandleKey(Keys.Enter);
+             check(Settings.RendererMode == "soft" && panel.Message.IndexOf("OpenGL") >= 0,
+                   "no GL: renderer stays software + warning message");
+ 
+-            // 11c) [graphics] INI 读写 + displayfx 映射
++            // 11c) [graphics]+[audio] INI 读写 + displayfx 映射
+             Settings.GpuProbeDone = true;
+             Settings.GpuAvailable = true;
+             Settings.RendererMode = "gpu";
+@@ -3778,7 +4256,6 @@
+             Settings.IntegerScale = true;
+             Settings.OutAspect = "stretch";
+             Settings.ShowRendererBadge = true;
+-            // dstexturepost (persisted only when explicitly configured)
+             Settings.TextureReplacements = true;
+             Settings.TextureDump = true;
+             Settings.TextureVramWrite = true;
+@@ -3788,7 +4265,6 @@
+             Settings.PostFxDisplay = 1;
+             Settings.PostFxInternal = 3;
+             Settings.TextureOptionsGiven = true;
+-            // FINAL23 兼容/回退项（[audio] + [graphics]；重启生效）
+             Settings.SpuBackend = "legacy";
+             Settings.AudioOutput = "legacy";
+             Settings.AudioBuffers = 4;
+@@ -3843,7 +4319,171 @@
+                   pf.TryGet2('\u9762', out f2g) && pf.TryGet2('\u5BBD', out f2g) && pf.TryGet2('\u5C4F', out f2g),
+                   "font2 12x13 glyphs for graphics page present");
+ 
+-            // 12) 即时存档槽路径/夹取
++            // 13) 改动暂存 + 关闭「保存更改？」三选项 + 回滚
++            Settings.ResetDefaults();
++            panel.OpenPanel();
++            check(!panel.Dirty && panel.RequestClose() && !panel.Open && !panel.ConfirmActive,
++                  "clean close: no dialog, no pending changes");
++            panel.OpenPanel();
++            panel.Page = 0; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
++            panel.HandleKey(Keys.Enter);   // 3 -> 4
++            check(panel.Dirty && Settings.Scale == 4, "edit marks session dirty (live preview)");
++            check(!panel.RequestClose() && panel.ConfirmActive && panel.ConfirmIsSave, "dirty close opens save dialog");
++            check(panel.ConfirmTitle == "\u4FDD\u5B58\u66F4\u6539\uFF1F" && panel.ConfirmFocus == 0 &&
++                  panel.ConfirmOptionCount == 3, "save dialog: 保存更改？ 3 options default YES");
++            check(panel.ConfirmOptionText(0) == "\u662F" && panel.ConfirmOptionText(1) == "\u5426" &&
++                  panel.ConfirmOptionText(2) == "\u53D6\u6D88", "save dialog options = 是/否/取消");
++            panel.HandleKey(Keys.Right);
++            check(panel.ConfirmFocus == 1, "save dialog Right -> 否");
++            panel.HandleKey(Keys.Right);
++            check(panel.ConfirmFocus == 2, "save dialog Right -> 取消");
++            panel.HandleKey(Keys.Right);
++            check(panel.ConfirmFocus == 0, "save dialog focus wraps to 是");
++            panel.HandleKey(Keys.Escape);
++            check(!panel.ConfirmActive && panel.Open && panel.Dirty && Settings.Scale == 4,
++                  "save dialog ESC = cancel -> stay in panel, edits kept");
++            panel.RequestClose();
++            panel.HandleKey(Keys.Right); panel.HandleKey(Keys.Enter);
++            check(!panel.Open && Settings.Scale == 3 && !panel.ConfirmActive,
++                  "save dialog NO -> rollback to session snapshot + close");
++            panel.OpenPanel();
++            panel.Page = 0; panel.Focus = 1; panel.Row = 0; panel.HandleKey(Keys.Enter);
++            int committed = Settings.Scale;
++            panel.RequestClose();
++            panel.HandleKey(Keys.Enter);
++            check(!panel.Open && Settings.Scale == committed && !panel.Dirty,
++                  "save dialog YES -> commit + close (INI write happens in win.cs)");
++            panel.OpenPanel();
++            panel.Page = 0; panel.Focus = 1; panel.Row = 0;
++            panel.HandleKey(Keys.Enter);       // 3 -> 4
++            panel.Adjust(0, -1);               // back to 3
++            check(!panel.Dirty, "changing a value back to the snapshot value clears dirty");
++            check(panel.RequestClose() && !panel.Open, "clean close after manual revert: no dialog");
++            // 会话快照回滚键位
++            Settings.ResetDefaults();
++            panel.OpenPanel();
++            panel.Page = 3; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
++            panel.HandleKey(Keys.Enter);
++            panel.HandleKey(Keys.T);
++            check(Settings.Bindings[4].Count == 1 && Settings.Bindings[4][0] == Keys.T && panel.Dirty,
++                  "key rebind is staged (dirty)");
++            panel.RequestClose();
++            panel.HandleKey(Keys.Right); panel.HandleKey(Keys.Enter);
++            check(!panel.Open && Settings.Bindings[4].Count == 2 && Settings.Bindings[4][0] == Keys.Up,
++                  "save dialog NO rolls back key bindings too");
++
++            // 14) 动作项独立确认（立即存档/读取存档/恢复默认/全部关闭）
++            Settings.ResetDefaults();
++            panel.OpenPanel();
++            panel.Page = 4; panel.Focus = 1; panel.Row = 3; panel.Scroll = 0;
++            panel.RequestQuickSave = false;
++            panel.HandleKey(Keys.Enter);
++            check(panel.ConfirmActive && panel.ConfirmFocus == 0 &&
++                  panel.ConfirmTitle == "\u7ACB\u5373\u5B58\u6863 SLOT 0\uFF1F" && !panel.RequestQuickSave,
++                  "quick-save action opens confirmation (default YES, no request yet)");
++            panel.HandleKey(Keys.Enter);
++            check(panel.RequestQuickSave && !panel.ConfirmActive, "quick-save confirmed -> RequestQuickSave");
++            panel.RequestQuickSave = false;
++            panel.Row = 4; panel.RequestQuickLoad = false;
++            panel.HandleKey(Keys.Enter);
++            check(panel.ConfirmActive && panel.ConfirmFocus == 1 && !panel.RequestQuickLoad,
++                  "quick-load action opens confirmation (default NO)");
++            panel.HandleKey(Keys.Enter);
++            check(!panel.ConfirmActive && !panel.RequestQuickLoad, "quick-load NO -> no request");
++            panel.HandleKey(Keys.Enter);
++            panel.HandleKey(Keys.Left);
++            panel.HandleKey(Keys.Enter);
++            check(panel.RequestQuickLoad, "quick-load YES -> RequestQuickLoad");
++            panel.RequestQuickLoad = false;
++            // 恢复默认：确认后立即预览、dirty=1；关闭弹保存确认；否=回滚
++            Settings.ResetDefaults();
++            Settings.Scale = 4;
++            Settings.SpuBackend = "legacy";
++            panel.OpenPanel();
++            panel.Page = 4; panel.Focus = 1; panel.Row = 7; panel.Scroll = 0;
++            panel.HandleKey(Keys.Enter);
++            check(panel.ConfirmActive && panel.ConfirmFocus == 1 &&
++                  panel.ConfirmTitle == "\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E\uFF1F",
++                  "reset-defaults action opens confirmation (default NO)");
++            panel.HandleKey(Keys.Enter);
++            check(!panel.ConfirmActive && Settings.Scale == 4 && Settings.SpuBackend == "legacy",
++                  "reset-defaults NO keeps settings");
++            panel.HandleKey(Keys.Enter);
++            panel.HandleKey(Keys.Left);
++            panel.HandleKey(Keys.Enter);
++            check(Settings.Scale == 3 && Settings.SpuBackend == "native" && panel.Dirty,
++                  "reset-defaults YES applies defaults (preview) + marks dirty");
++            panel.RequestClose();
++            check(panel.ConfirmActive && panel.ConfirmIsSave, "reset then close -> save dialog");
++            panel.HandleKey(Keys.Right); panel.HandleKey(Keys.Enter);
++            check(Settings.Scale == 4 && Settings.SpuBackend == "legacy",
++                  "reset + save dialog NO -> rollback to pre-open snapshot");
++
++            // 15) 弹窗几何 + 渲染完整性（弹窗区域外面板像素不变；1x/4x 逻辑坐标）
++            Settings.ResetDefaults();
++            int dx, dy, dw, dh;
++            ConfirmDialogLayout(256, 240, 3, 6, 0, out dx, out dy, out dw, out dh);
++            check(dx >= 0 && dy >= 0 && dx + dw <= 256 && dy + dh <= 240 && dw >= 96 && dh >= 50,
++                  "save dialog layout fits 256x240 (x/y/w/h)");
++            ConfirmDialogLayout(256, 240, 2, 7, 6, out dx, out dy, out dw, out dh);
++            check(dx >= 0 && dy >= 0 && dx + dw <= 256 && dy + dh <= 240,
++                  "action dialog layout (title+body) fits 256x240");
++            panel.OpenPanel();
++            panel.Page = 1; panel.Focus = 1; panel.Row = 0; panel.Scroll = 0;
++            panel.Message = ""; panel.MessageUntil = 0;
++            byte[] bg = new byte[256 * 240 * 4];
++            for (int i = 0; i < bg.Length; i += 4) { bg[i] = 20; bg[i + 1] = 10; bg[i + 2] = 5; bg[i + 3] = 255; }
++            PanelCanvas ca = new PanelCanvas(256, 240);
++            ca.LoadBgra(bg);
++            panel.DrawTo(ca);
++            Settings.Muted = true;   // dirty but not visible on the graphics page
++            check(!panel.RequestClose() && panel.ConfirmActive, "dialog opened for render integrity test");
++            PanelCanvas cb = new PanelCanvas(256, 240);
++            cb.LoadBgra(bg);
++            panel.DrawTo(cb);
++            int rx, ry, rw, rh;
++            ConfirmDialogLayout(256, 240, 3, panel.ConfirmTitle.Length, 0, out rx, out ry, out rw, out rh);
++            int outsideDiff = 0;
++            int insideDiff = 0;
++            for (int py = 0; py < 240; py++)
++            {
++                for (int px = 0; px < 256; px++)
++                {
++                    int i = (py * 256 + px) * 4;
++                    bool diff = ca.Px[i] != cb.Px[i] || ca.Px[i + 1] != cb.Px[i + 1] || ca.Px[i + 2] != cb.Px[i + 2];
++                    bool inside = px >= rx && px < rx + rw && py >= ry && py < ry + rh;
++                    if (diff) { if (inside) insideDiff++; else outsideDiff++; }
++                }
++            }
++            check(outsideDiff == 0, "dialog is a pure overlay: panel pixels outside dialog unchanged (" + outsideDiff + ")");
++            check(insideDiff > 50, "dialog drawn inside its window rect (" + insideDiff + " px)");
++            // 4x：逻辑坐标一致、物理像素块完整（1x 像素块 4x4）
++            PanelCanvas c4a = new PanelCanvas(256, 240, 4);
++            byte[] bg4 = new byte[1024 * 960 * 4];
++            for (int i = 0; i < bg4.Length; i += 4) { bg4[i] = 20; bg4[i + 1] = 10; bg4[i + 2] = 5; bg4[i + 3] = 255; }
++            c4a.LoadBgra(bg4);
++            panel.DrawTo(c4a);
++            bool blockOk = true;
++            for (int py = 0; py < 240 && blockOk; py += 37)
++            {
++                for (int px = 0; px < 256 && blockOk; px += 41)
++                {
++                    int i0 = ((py * 4) * 1024 + px * 4) * 4;
++                    for (int sy = 0; sy < 4 && blockOk; sy++)
++                        for (int sx = 0; sx < 4 && blockOk; sx++)
++                        {
++                            int i = (((py * 4 + sy) * 1024) + px * 4 + sx) * 4;
++                            if (c4a.Px[i] != c4a.Px[i0] || c4a.Px[i + 1] != c4a.Px[i0 + 1] || c4a.Px[i + 2] != c4a.Px[i0 + 2])
++                                blockOk = false;
++                        }
++                }
++            }
++            check(blockOk, "4x composite: logical pixels are exact 4x4 blocks");
++            panel.HandleKey(Keys.Escape);
++            panel.Close();
++            Settings.ResetDefaults();
++
++            // 16) 即时存档槽路径/夹取
+             Settings.ResetDefaults();
+             check(QuickState.PathFor(0).EndsWith("slot0.bin", StringComparison.OrdinalIgnoreCase), "quick slot path slot0.bin");
+             check(QuickState.PathFor(12) == QuickState.PathFor(9), "quick slot clamped to 9");
+--- a/src/win.cs
++++ b/src/win.cs
+@@ -4720,17 +4720,35 @@
+                     return true;
+                 }
+                 if (op == "open") { OpenSettingsPanel(); LogLine("[panel-script] open"); }
+-                else if (op == "close") { CloseSettingsPanel(); LogLine("[panel-script] close"); }
++                else if (op == "close")
++                {
++                    // 有未提交改动时会先弹「保存更改？」（closed=0），需后续 key/pad 驱动弹窗；
++                    // 无改动直接关闭（closed=1）。脚本不再强制绕过确认流程。
++                    bool closed = true;
++                    if (panelOpen && panel != null) closed = panel.RequestClose();
++                    if (closed) CloseSettingsPanel();
++                    LogLine("[panel-script] close requested closed=" + (closed ? 1 : 0) +
++                            " dirty=" + (panel == null ? 0 : (panel.Dirty ? 1 : 0)) +
++                            " dlg=" + (panel != null && panel.ConfirmActive ? panel.ConfirmTitle : "-"));
++                }
+                 else if (op == "key" && panelOpen && panel != null)
+                 {
+                     Keys k = (Keys)Enum.Parse(typeof(Keys), arg, true);
+                     panel.HandleKey(k);
+-                    LogLine("[panel-script] key " + k + " page=" + panel.Page + " row=" + panel.Row + " focus=" + panel.Focus);
++                    LogLine("[panel-script] key " + k + " page=" + panel.Page + " row=" + panel.Row + " focus=" + panel.Focus +
++                            " dirty=" + (panel.Dirty ? 1 : 0) +
++                            " dlg=" + (panel.ConfirmActive ? panel.ConfirmTitle : "-") +
++                            " dfocus=" + panel.ConfirmFocus +
++                            " closed=" + (panel.Open ? 0 : 1));
+                 }
+                 else if (op == "pad" && panelOpen && panel != null)
+                 {
+                     panel.HandlePad(int.Parse(arg, CultureInfo.InvariantCulture));
+-                    LogLine("[panel-script] pad " + arg + " page=" + panel.Page + " row=" + panel.Row);
++                    LogLine("[panel-script] pad " + arg + " page=" + panel.Page + " row=" + panel.Row +
++                            " dirty=" + (panel.Dirty ? 1 : 0) +
++                            " dlg=" + (panel.ConfirmActive ? panel.ConfirmTitle : "-") +
++                            " dfocus=" + panel.ConfirmFocus +
++                            " closed=" + (panel.Open ? 0 : 1));
+                 }
+                 else if (op == "shot") { SaveWindowFramePng(arg); LogLine("[panel-script] shot " + arg); }
+                 else if (op == "quit") { LogLine("[panel-script] quit"); RequestClose(); return true; }
+@@ -4825,11 +4843,13 @@
+                     ApplyFitWindow();
+                 }
+                 if (Settings.Fullscreen != fullscreen) ToggleFullscreen();
++                cfg.ShowOverlay = Settings.Hud;   // HUD 半即时修复：启动快照同步，面板改后立即生效
+                 Settings.PushAudio(p.spu);
+                 ApplyGraphicsSettings();   // 画面页：displayfx / PGXP / 宽屏 / GPU 过滤即时生效
+                 ForceRepaintNow();      // HUD 开关/缩放等设置变化 -> 整帧重绘
+                 LogLine("[panel] changed: scale=" + Settings.Scale + " full=" + Settings.Fullscreen +
+                         " vol=" + Settings.MasterVolume + " mute=" + Settings.Muted +
++                        " hud=" + (cfg.ShowOverlay ? 1 : 0) +
+                         " fps=" + Settings.FpsLimit + " ff=x" + Settings.FastForwardSpeed +
+                         " hold=" + Settings.FastForwardHold + " cheats=[" + Cheats.EnabledSummary() + "]");
+             }

@@ -1,0 +1,249 @@
+--- a/src/font1atlas.cs
++++ b/src/font1atlas.cs
+@@ -36,9 +36,60 @@
+         public static long Hits, Blits, Evictions;
+         public static int SlotCount, SlotUsed;
+ 
++        // ---- menu-stale-fix：cell 池回收 + 帧感知 LRU 抢占（默认开启，env 可回退）----
++        // 背景（build\tmp\menu-stale-diag\REPORT.md）：
++        //   Init 一次性扫描图集页的“全 0 cell”作槽位。载入**CN 存档**时，VRAM 里带着
++        //   存档会话写过的 CN 字模 → 这些 cell 非 0 → 被当成“占用”跳过，池缩到 33~37。
++        //   slot 用尽后 HandleLookup 用 Hits%SlotCount 轮转抢占，会抢走**同一帧更早
++        //   绘制、sprite 命令已排队但尚未采样**的字模 → 强度/道具等窗口首帧出现
++        //   “全员→敏捷、莱安→莱M”这类串字（1~几帧，重绘后自愈）。用户报告即此。
++        // 修复：
++        //   1) rows 9/10（cell 288..351，texel v=126..153）是端口自用带：JP 原版字模页
++        //      只上传 v=0..125（实测该带全 0），所以该带内任何非 0 内容只可能是
++        //      存档里带过来的**旧 CN 字模**，可无条件回收 → 池恢复 ~84。
++        //   2) 抢占改“帧感知 LRU”：绝不清算本帧已用 slot（其 sprite 可能已排队未采样），
++        //      只抢最久未用且非本帧的 slot；极端情况（一屏字模 > 池）才退回最旧。
++        //   回退开关：DQ4_FONT1ATLAS_RECLAIM=0 / DQ4_FONT1ATLAS_FRAME_LRU=0。
++        public static readonly bool ReclaimRows =
++            Environment.GetEnvironmentVariable("DQ4_FONT1ATLAS_RECLAIM") != "0";
++        public static readonly bool FrameLru =
++            Environment.GetEnvironmentVariable("DQ4_FONT1ATLAS_FRAME_LRU") != "0";
++        // 备选扩容（实验，默认关闭）：rows 11..16（texel v=154..237，cell 352..543）。
++        // 实测各存档 Init 时该区非 0 cell 有 56~76 个（游戏确实在用该区，来源未明），
++        // 不能当作“确定空闲区”写 CN 字模 → 默认关闭；DQ4_FONT1ATLAS_EXT=1 仅用于实验。
++        public static readonly bool ExtRows =
++            Environment.GetEnvironmentVariable("DQ4_FONT1ATLAS_EXT") == "1";
++        // ---- v2：双 plane 打包（一个 8x14 cell 放 2 个 CN 字形，容量 ×2）----
++        // 依据（VRAM 实测 CLUT）：
++        //   bank0 @(896,240)：索引 1/5/9/13=白、2/6/10/14=灰、3/7/11/15=暗，0/4/8/12 透明；
++        //   bank1 @(928,240)：索引 4-7=白、8-11=灰、12-15=暗，0-3 透明。
++        //   入口 idx = cell*2 + parity：parity0 用 bank0，parity1 用 bank1（U/V 相同）。
++        //   所以同一 cell 里：字形 A 写 nibble 1（bank0 白；bank1 索引1透明），
++        //   字形 B 写 nibble 4（bank1 白；bank0 索引4透明）→ 两字形互不串扰、颜色同旧版白。
++        //   v1 的“每 cell 双 plane 同值 5”会让每个字形在两个 bank 都显示，但入口只给 parity0，
++        //   等价于浪费了每 cell 一半容量；双 plane 打包把图集槽位从 84 提到 168（4 人「全员」
++        //   单帧 distinct 估算 50~57、整段 run 累计 ~95，168 有充分余量）。
++        // 默认开启；DQ4_FONT1ATLAS_DUAL=0 回退 v1 单字形/双 bank 行为（逐字节等价）。
++        public static readonly bool Dual =
++            Environment.GetEnvironmentVariable("DQ4_FONT1ATLAS_DUAL") != "0";
++        public static long EvictFrameSafe, EvictConflict;
++        public static int ExtCells;
++        public static int CellCount;      // 安全空闲 cell 数（槽位=CellCount×2 于 dual）
++        // 调试/验收用：DQ4_FONT1ATLAS_CAP=<n> 把池上限压到 n（默认 0=不压），
++        // DQ4_FONT1ATLAS_LOG=1 逐次打印 lookup/evict（验证“绝不抢本帧 cell”）。
++        static readonly int CapSlots = ParseInt(Environment.GetEnvironmentVariable("DQ4_FONT1ATLAS_CAP"));
++        static readonly bool DbgLog = Environment.GetEnvironmentVariable("DQ4_FONT1ATLAS_LOG") == "1";
++
++        static int ParseInt(string s)
++        {
++            int v;
++            return (s != null && int.TryParse(s, out v) && v > 0) ? v : 0;
++        }
++
+         static bool init;
+         static int[] slotCell;                  // slot -> cell
+         static int[] slotPlane;                 // slot -> 0/1
++        static long[] slotLastFrame;            // slot -> 最近使用帧（-1=未用）
+         static int nextSlot;
+         static readonly Dictionary<int, int> cnSlot = new Dictionary<int, int>();
+         static readonly Dictionary<int, int> slotCode = new Dictionary<int, int>();
+@@ -77,6 +128,14 @@
+             return true;
+         }
+ 
++        static int CountNonZeroCells(Psx p, int cell0, int cell1)
++        {
++            int n = 0;
++            for (int cell = cell0; cell <= cell1; cell++)
++                if (!CellFree(p, cell)) n++;
++            return n;
++        }
++
+         static void Init(Psx p)
+         {
+             if (init) return;
+@@ -85,26 +144,50 @@
+             // （空闲 cell 是靠读图集页 nibble 判定的，影子必须与 native 一致）。
+             if (p.gpu.Ds != null) p.gpu.Ds.EnsureVramRect(PageXHalfword, PageY, 64, 160);
+             List<int> cellList = new List<int>();
+-            // 先取图集页底部的两整行空闲区（texel v=126..153，cell 288..351）
++            // 先取图集页底部的两整行（texel v=126..153，cell 288..351）：
++            // JP 原版字模页只上传 v=0..125，这两行是端口自用带（见文首说明）。
++            // 载入 CN 存档时这里可能残留旧 CN 字模（非 0）→ 当作可回收（ReclaimRows）。
+             for (int cell = 288; cell <= 351; cell++)
+             {
+-                if (CellFree(p, cell)) cellList.Add(cell);
++                if (ReclaimRows || CellFree(p, cell)) cellList.Add(cell);
+             }
+             // 再收集 0..8 行里的空白 cell（约 20 个）
+             for (int cell = 0; cell < 288; cell++)
+             {
+                 if (CellFree(p, cell)) cellList.Add(cell);
+             }
++            // 诊断：rows 9/10 里非 0（=存档带过来的旧 CN 字模）与 rows 11..16 非 0 数量
++            int nzBottom = CountNonZeroCells(p, 288, 351);
++            int nzExt = CountNonZeroCells(p, 352, 543);
++            ExtCells = 0;
++            if (ExtRows)
++            {
++                for (int cell = 352; cell <= 543; cell++)
++                {
++                    if (CellFree(p, cell)) { cellList.Add(cell); ExtCells++; }
++                }
++            }
+             // 一个 cell 只放一个字（写双 plane），避免同一 cell 两 plane 各放字导致双影
+-            SlotCount = cellList.Count;
++            if (CapSlots > 0 && cellList.Count > CapSlots)
++            {
++                cellList.RemoveRange(CapSlots, cellList.Count - CapSlots);
++                Log.Info("[font1atlas] DQ4_FONT1ATLAS_CAP=" + CapSlots + " (debug pool clamp)");
++            }
++            CellCount = cellList.Count;
++            SlotCount = Dual ? (CellCount * 2) : CellCount;
+             slotCell = new int[SlotCount];
+             slotPlane = new int[SlotCount];
+-            int k = 0;
+-            foreach (int cell in cellList)
+-            {
+-                slotCell[k] = cell; slotPlane[k] = 0; k++;
+-            }
+-            Log.Info("[font1atlas] free cells=" + cellList.Count + " slots=" + SlotCount +
++            slotLastFrame = new long[SlotCount];
++            for (int s = 0; s < SlotCount; s++)
++            {
++                slotCell[s] = cellList[Dual ? (s >> 1) : s];
++                slotPlane[s] = Dual ? (s & 1) : 0;
++                slotLastFrame[s] = -1;
++            }
++            Log.Info("[font1atlas] free cells=" + CellCount + " slots=" + SlotCount +
++                     " dual=" + (Dual ? 1 : 0) +
++                     " reclaimRows=" + (ReclaimRows ? 1 : 0) + " frameLru=" + (FrameLru ? 1 : 0) +
++                     " ext=" + ExtCells + " bottomNonzero=" + nzBottom + " extNonzero=" + nzExt +
+                      " (page hw x=" + PageXHalfword + " y=" + PageY + ")");
+         }
+ 
+@@ -177,15 +260,30 @@
+         {
+             int u = (cell & 31) * CellW;
+             int v = (cell >> 5) * CellH;
+-            // 侧车字模的值 = 灰度级*5：0/5/10/15。5=0b0101 → bank0 索引5(白)/bank1 索引5(白)；
+-            // 10=0b1010 → bank0 索引10(灰)/bank1 索引10(灰)；15 → 两层都是暗。
+-            // 两个 CLUT bank 在 1/5/9/13 与 2/6/10/14、3/7/11/15 上分别同色，所以双 plane 同值单影。
+-            for (int y = 0; y < CellH; y++)
+-                for (int x = 0; x < CellW; x++)
+-                {
+-                    int lv = levels[y * CellW + x] & 3;
+-                    SetNib(p, u + x, v + y, lv * 5);
+-                }
++            if (Dual)
++            {
++                // 双 plane 打包：plane0 只改 nibble 低 2 bit（bank0 的 1/2/3 色阶），
++                // plane1 只改高 2 bit（bank1 的 4/8/12 色阶），互不覆盖 → 同 cell 两字形。
++                int keepMask = (plane == 0) ? 0xC : 0x3;
++                int shift = (plane == 0) ? 0 : 2;
++                for (int y = 0; y < CellH; y++)
++                    for (int x = 0; x < CellW; x++)
++                    {
++                        int lv = levels[y * CellW + x] & 3;
++                        int cur = GetNib(p, u + x, v + y);
++                        SetNib(p, u + x, v + y, (cur & keepMask) | (lv << shift));
++                    }
++            }
++            else
++            {
++                // v1 兼容路径：侧车字模的值 = 灰度级*5：0/5/10/15（两个 CLUT bank 同色单影）。
++                for (int y = 0; y < CellH; y++)
++                    for (int x = 0; x < CellW; x++)
++                    {
++                        int lv = levels[y * CellW + x] & 3;
++                        SetNib(p, u + x, v + y, lv * 5);
++                    }
++            }
+             MarkDirty(u, v);
+             // --gpu-ds（AB 桥）：VRAM 权威在 native；把刚写的 8x14 图集 cell（2 个半字宽）
+             // 按 GP0 队列顺序推回（上传中的字模页命令先执行，再落我们的字形）。
+@@ -223,7 +321,7 @@
+                 if (nextSlot < SlotCount) slot = nextSlot++;
+                 else
+                 {
+-                    slot = (int)(Hits % SlotCount);
++                    slot = PickVictimSlot(p.frames);
+                     Evictions++;
+                     int old;
+                     if (slotCode.TryGetValue(slot, out old)) cnSlot.Remove(old);
+@@ -231,24 +329,58 @@
+                 cnSlot[(int)code] = slot;
+                 slotCode[slot] = (int)code;
+                 if (nextSlot > SlotUsed) SlotUsed = nextSlot;
+-            }
++                if (DbgLog)
++                    Log.Info("[f1a] f=" + p.frames + " code=" + code.ToString("X4") + " slot=" + slot +
++                             " cell=" + slotCell[slot] + " evict=" + Evictions +
++                             " safe=" + EvictFrameSafe + " conf=" + EvictConflict);
++            }
++            slotLastFrame[slot] = p.frames;   // 帧感知 LRU：记录本帧使用
+             int cell = slotCell[slot];
+             int plane = slotPlane[slot];
+             BlitCell(p, cell, plane, work);
+             Blits++;
+ 
+             int off = (int)(code & 0x3FFF) * 16;
+-            uint idx = (uint)(cell * 2);          // parity 用 0；两个 CLUT bank 都显示 value5
++            // 入口 idx = cell*2 + parity：parity 选 CLUT bank（dual 下也选本字形所在 plane）。
++            uint idx = Dual ? (uint)(cell * 2 + plane) : (uint)(cell * 2);
+             FontService.WinSetEntry(off, idx, code, 8, 14, 0);
+             entryPtr = FontService.WinBase + (uint)off;
+             Hits++;
+             return true;
+         }
+ 
++        // ---- 帧感知 LRU 抢占 ----
++        // UI 字模在本帧 lookup 时写 VRAM，而 sprite 命令是整帧稍后由 GPU 采样；
++        // 若抢占“本帧已用过”的 slot，更早排队的 sprite 会显示后写的字模（串字）。
++        // 规则：优先抢 lastFrame != 当前帧 且最久未用的 slot；全部都是本帧时
++        // （一屏不同字模 > 池容量）退回“最久未用”，至少不抢最近刚画的。
++        static int PickVictimSlot(long frame)
++        {
++            if (!FrameLru || SlotCount <= 0) return (int)(Hits % SlotCount);
++            int best = -1;
++            long bestF = long.MaxValue;
++            for (int i = 0; i < SlotCount; i++)
++            {
++                long f = slotLastFrame[i];
++                if (f == frame) continue;              // 本帧已用：sprite 可能已排队未采样
++                if (f < bestF) { bestF = f; best = i; }
++            }
++            if (best >= 0) { EvictFrameSafe++; return best; }
++            // 所有 slot 本帧都碰过：退化为纯 LRU（最久未用）
++            EvictConflict++;
++            best = 0;
++            for (int i = 1; i < SlotCount; i++)
++                if (slotLastFrame[i] < slotLastFrame[best]) best = i;
++            return best;
++        }
++
+         public static string DebugState()
+         {
+             return "font1atlas on=" + (On ? 1 : 0) + " slots=" + SlotCount + " used=" + SlotUsed +
+-                   " hits=" + Hits + " blits=" + Blits + " evict=" + Evictions + " | " +
++                   " hits=" + Hits + " blits=" + Blits + " evict=" + Evictions +
++                   " evictSafe=" + EvictFrameSafe + " evictConf=" + EvictConflict +
++                   " cells=" + CellCount + " dual=" + (Dual ? 1 : 0) +
++                   " reclaim=" + (ReclaimRows ? 1 : 0) + " lru=" + (FrameLru ? 1 : 0) + " | " +
+                    Font1Glyphs.DebugState();
+         }
+     }

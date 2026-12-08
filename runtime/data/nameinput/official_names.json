@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "description": "Official hero names. Typing the pinyin puts the gender-matching name on top of the candidate list.",
+  "source": "build/tmp/spec_v134/game_localization_compare_v134.tsv (v134 translation corpus, block 048C)",
+  "names": [
+    {
+      "name": "索罗",
+      "gender": "male",
+      "gender_label": "男",
+      "pinyin": "suoluo",
+      "source": "block 048C rec150 (JP: ソロ)",
+      "tag": "官方·男"
+    },
+    {
+      "name": "索菲亚",
+      "gender": "female",
+      "gender_label": "女",
+      "pinyin": "suofeiya",
+      "source": "block 048C rec151 (JP: ソフィア)",
+      "tag": "官方·女"
+    }
+  ],
+  "gender_refs": {
+    "male": "048C rec767 おとこ -> 男",
+    "female": "048C rec766 おんな -> 女",
+    "gender_field": "048C rec557/662 せいべつ -> 性别"
+  }
+}

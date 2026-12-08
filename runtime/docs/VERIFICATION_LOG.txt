@@ -1,0 +1,123 @@
+textfix-merge condensed verification log (full evidence under build\tmp\textfix-merge\qa\logs)
+
+=== CN 5 scenes x 4 tiers (candidate vs freshly-run 6F1330C0 base + frozen M2+M3 manifests) ===
+[PASS] run_cand_1x: exit=0 RESULT: PASS  (5/5 scenes passed, total 30.35s)
+[PASS] cn_glyphs_1x: cn_glyphs_used: 1860
+[PASS] run_base_1x: exit=0 RESULT: PASS  (5/5 scenes passed, total 30.18s)
+[PASS] png_cand_vs_base_1x: manifest A=97 B=97 union=97 diff=0 | RESULT: PASS (identical PNG sha256 list)
+[PASS] png_cand_vs_frozen_1x: manifest A=97 B=97 union=97 diff=0 | RESULT: PASS (identical PNG sha256 list)
+[PASS] png_count_1x: pngs=97
+[PASS] end_frames_1x: bad=
+[PASS] run_cand_4x: exit=0 RESULT: PASS  (5/5 scenes passed, total 36.29s)
+[PASS] cn_glyphs_4x: cn_glyphs_used: 1860
+[PASS] run_base_4x: exit=0 RESULT: PASS  (5/5 scenes passed, total 36.85s)
+[PASS] png_cand_vs_base_4x: manifest A=97 B=97 union=97 diff=0 | RESULT: PASS (identical PNG sha256 list)
+[PASS] png_count_4x: pngs=97
+[PASS] end_frames_4x: bad=
+[PASS] run_cand_8x: exit=0 RESULT: PASS  (5/5 scenes passed, total 43.71s)
+[PASS] cn_glyphs_8x: cn_glyphs_used: 1860
+[PASS] run_base_8x: exit=0 RESULT: PASS  (5/5 scenes passed, total 43.6s)
+[PASS] png_cand_vs_base_8x: manifest A=97 B=97 union=97 diff=0 | RESULT: PASS (identical PNG sha256 list)
+[PASS] png_count_8x: pngs=97
+[PASS] end_frames_8x: bad=
+[PASS] run_cand_1x_soft: exit=0 RESULT: PASS  (5/5 scenes passed, total 24.15s)
+[PASS] cn_glyphs_1x_soft: cn_glyphs_used: 1860
+[PASS] run_base_1x_soft: exit=0 RESULT: PASS  (5/5 scenes passed, total 23.47s)
+[PASS] png_cand_vs_base_1x_soft: manifest A=97 B=97 union=97 diff=0 | RESULT: PASS (identical PNG sha256 list)
+[PASS] png_count_1x_soft: pngs=97
+[PASS] end_frames_1x_soft: bad=
+[PASS] png_total_cand_vs_baseline: kinds=4 x 97 = 388 (expected 388)
+[FAIL] cn_textstats_cand_vs_base: checks=120 diffs=20 | RESULT: FAIL
+CN_DONE checks=27 fails=1 png_total=388
+
+=== CN text/font counters: expected-diff verification ===
+  OK   1x/prologue   only entries 17->18
+  OK   1x/church     only entries 17->18
+  OK   1x/menu       only entries 17->18
+  OK   1x/churchsave only entries 17->18
+  OK   1x/battle     only entries 17->18, patches 7->8, fastscans 7->8
+  OK   4x/prologue   only entries 17->18
+  OK   4x/church     only entries 17->18
+  OK   4x/menu       only entries 17->18
+  OK   4x/churchsave only entries 17->18
+  OK   4x/battle     only entries 17->18, patches 7->8, fastscans 7->8
+  OK   8x/prologue   only entries 17->18
+  OK   8x/church     only entries 17->18
+  OK   8x/menu       only entries 17->18
+  OK   8x/churchsave only entries 17->18
+  OK   8x/battle     only entries 17->18, patches 7->8, fastscans 7->8
+  OK   1x_soft/prologue   only entries 17->18
+  OK   1x_soft/church     only entries 17->18
+  OK   1x_soft/menu       only entries 17->18
+  OK   1x_soft/churchsave only entries 17->18
+  OK   1x_soft/battle     only entries 17->18, patches 7->8, fastscans 7->8
+RESULT: PASS -- 20 diffs, all = intended uitranslate 18th entry (entries 17->18; battle patches 6->7/7->8); cntext/cnfont/font1atlas counters identical in all 5 scenes x 4 tiers
+
+=== targeted 44 checks (JP title / speed window / senreki / panel / synth / quickstate) ===
+[PASS] title_jp_exit: base=0 cand=0
+[PASS] title_jp_png_identical: title JP base vs merged: png A=7 B=7 common=7 same=7 diff=0 onlyA=0 onlyB=0
+[PASS] title_jp_end_equal: base='[end] frames=2110 cycles=1191053119 irqstat=0x0031 mask=0x004D sr=0x40000404 gpuW0=43144 gpuW1=29132 gpuRd=33' cand='[end] frames=2110 cycles=1191053119 irqstat=0x0031 mask=0x004D sr=0x40000404 gpuW0=43144 gpuW1=29132 gpuRd=33'
+[PASS] speed_1x_exit: base=0 cand=0
+[PASS] speed_1x_diff_frames: diff frames=28 (expected: text frames only)
+[PASS] speed_1x_f590_identical: 
+[PASS] speed_1x_f600_identical: 
+[PASS] speed_1x_f700_textdiff: 
+[PASS] speed_1x_f740_textdiff: 
+[PASS] speed_1x_f860_textdiff: 
+[PASS] speed_1x_uit_patch: 快/慢 bytes present
+[PASS] speed_1x_text_exact: left 3 lines 更改/消息/速度 + title 消息速度 + rec233 是 exact CN bytes in text window log
+[PASS] speed_4x_exit: base=0 cand=0
+[PASS] speed_4x_diff_frames: diff frames=28 (expected: text frames only)
+[PASS] speed_4x_f590_identical: 
+[PASS] speed_4x_f600_identical: 
+[PASS] speed_4x_f700_textdiff: 
+[PASS] speed_4x_f740_textdiff: 
+[PASS] speed_4x_f860_textdiff: 
+[PASS] speed_4x_uit_patch: 快/慢 bytes present
+[PASS] speed_4x_text_exact: left 3 lines 更改/消息/速度 + title 消息速度 + rec233 是 exact CN bytes in text window log
+[PASS] senreki_cn_1x_exit: base=0 cand=0
+[PASS] senreki_cn_1x_changed: title/units text must change
+[PASS] senreki_cn_1x_matches_records_evidence: ours=79B4F3072CC217EA records=79B4F3072CC217EA
+[PASS] senreki_cn_units_diff: 0小时11分 / 3次 text region
+[PASS] senreki_cn_4x_exit: base=0 cand=0
+[PASS] senreki_cn_4x_changed: title/units text must change
+[PASS] senreki_jp_identical: 
+[PASS] senreki_text_exact: title=评价未定 / units=小时,次 exact CN bytes in text window log
+[PASS] panel_p4_1x_default_only_you: diff_px=2 expected=2 (游 1-point shift)
+[PASS] panel_p4_1x_default_matches_glyph_evidence: 
+[PASS] panel_p4_1x_menu_only_you: diff_px=2 expected=2 (游 1-point shift)
+[PASS] panel_p4_1x_menu_matches_glyph_evidence: 
+[PASS] panel_p4_4x_default_only_you: diff_px=32 expected=32 (游 1-point shift)
+[PASS] panel_p4_4x_default_matches_glyph_evidence: 
+[PASS] panel_p4_4x_menu_only_you: diff_px=32 expected=32 (游 1-point shift)
+[PASS] panel_p4_4x_menu_matches_glyph_evidence: 
+[PASS] panel_selftest: [panel-selftest] PASS=172 FAIL=0
+[PASS] synth_cand_sha: sha=A95FFED686DEA6D13806F5DBB2C19C0B829C0A2E0A85186302D09422B53929D7
+[PASS] synth_base_sha: sha=A95FFED686DEA6D13806F5DBB2C19C0B829C0A2E0A85186302D09422B53929D7
+[PASS] synth_identical: 
+[PASS] synth_end_frames: [end] frames=8502 cycles=4799209305 irqstat=0x0031 mask=0x004D sr=0x40000404 gpuW0=88198 gpuW1=74867 gpuRd=33
+[PASS] quickstate_fails0: exit=0 [quickstate-test] FAILS=0
+[PASS] dualcard_unchanged: card1=66CA2260608B card2=3EB75D0BE15A
+TARGETED_DONE checks=44 fails=0
+
+=== title / ESC / return-to-title / dual-card gate ===
+RESULT: PASS  (checks PASS=62 FAIL=0)
+
+=== nameflow / name8 ===
+RESULT: PASS  (checks PASS=20 FAIL=0)
+RESULT: PASS  (PASS=25 FAIL=0)
+
+=== real-window F5/F9 + dual card ===
+[f5f9] pid=10184 exe=D:\dq4-kit\dq4-port\pcport\build\tmp\textfix-merge\qa\bin\cand\dq4pc.exe
+[f5f9] exit=0 saves=3 loads=2 audioHook=1
+[f5f9] [audio] audiofix stats: mode=thread deviceIdle=0ms(maxRun=0ms, 0.0%) deviceStall=0ms(maxRun=0ms) wakeGapMax=0ms starvedSubmits=26 threadWakes=0 threadSubmits=0 synthHz=43127.0 playedHz=43511.5 queueMax=0x ringMax=5404 ringMin=0 consumed=1137517 submitGapMax=0ms synthGapMax=234ms primeAt=0ms startupDrops=0 loadingUnderruns=0 stateLoads=1 outageDrops=0 session=26.4s
+
+=== rollback ===
+[PASS] rollback_exe_is_6F1330C0: 6F1330C036899841B5CAF6063061B038D22AC94A49D8F0E2D5D537F2A5059950
+[PASS] rollback_sidecar_is_v160: 
+[PASS] rollback_uit_is_v160: 
+[PASS] rollback_fontdb_is_base: 
+[PASS] rollback_senreki_equals_base: rollback restores 价价定定 / 0时间 / 0回 exactly
+[PASS] rollback_speed_equals_base: rollback restores 消息/速度/变更 + 显示速度 + はやい/おそい
+[PASS] rollback_panel_you_old_glyph: rollback shows the old 游 glyph (2 px = 1-point shift reinstated)
+ROLLBACK_DONE checks=7 fails=0

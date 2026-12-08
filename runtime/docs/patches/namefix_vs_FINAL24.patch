@@ -1,0 +1,782 @@
+--- a/src/nameinput.cs
++++ b/src/nameinput.cs
+@@ -1334,8 +1334,15 @@
+ 
+         // base image = reconstructed background + the game's own window chrome (text-free)
+         NameCanvas baseCanvas;
+         public bool hasBase;
++        // [namefix] clean CN backdrop (bg_nameentry.png = text-free game name-entry background).
++        // Used while the game's native gender / memory-card dialogs are on screen, so the player
++        // never sees the native Japanese kana grid behind them (bug2).  Falls back to baseCanvas
++        // (window chrome, still text-free) when bg_nameentry.png is missing.
++        NameCanvas backdropCanvas;
++        public bool hasBackdrop;
++        public NameCanvas BackdropCanvas { get { return hasBackdrop ? backdropCanvas : (hasBase ? baseCanvas : null); } }
+         // (popup skin now comes from the shared GameUiSkin constants, not from sampling the base image)
+ 
+         // ---------------- keyboard / gamepad dual mode ----------------
+         public const int ModeKeyboard = 0, ModeGamepad = 1;
+@@ -1515,8 +1522,12 @@
+             Console.WriteLine("[nameui] font8    : " + Data.Font8Path + " glyphs=" + Font.AsciiCount);
+             baseCanvas = new NameCanvas(VW, VH);
+             hasBase = baseCanvas.LoadFromPng(Data.BasePath);
+             Console.WriteLine("[nameui] base img : " + (hasBase ? Data.BasePath : "(missing -> procedural fallback)"));
++            // [namefix] text-free background for the native gender / memcard dialog backdrop
++            backdropCanvas = new NameCanvas(VW, VH);
++            hasBackdrop = backdropCanvas.LoadFromPng(Data.BgPath);
++            Console.WriteLine("[nameui] backdrop : " + (hasBackdrop ? Data.BgPath : "(missing -> base canvas)"));
+             DetectPadStyle();
+             Reset();
+             return true;
+         }
+@@ -4037,8 +4048,14 @@
+         public const uint AddrDialogState = 0x800F73F0;// 0 = kana grid, 4 = nested dialog
+         public const uint AddrCursorIdx = 0x800F7220;  // 0..65 selected cell
+         public const uint AddrCursorCode = 0x800F7224; // SJIS code / 0x64xx command cell
+         public const uint AddrGenderCursor = 0x800F73B0;// gender dialog cursor: 0 = おとこ, 1 = おんな
++        // [namefix] bug1: the native dialog id flips to 1 exactly when the player confirms the
++        // gender window and the game opens its memory-card prompt (verified frame-by-frame via
++        // per-frame RAM snapshots: 0 during the gender window, then 1 with the hero-record copy).
++        // This is the reliable "gender confirmed" event even when the prefilled hero record made
++        // the name already match before the player chose a gender.
++        public const uint AddrPromptFlag = 0x800F73E4;
+         public const uint AddrSaveCursor = 0x800F7540; // memcard prompt cursor: 0 = はい, 1 = いいえ
+         public const int NameSlots = 4;
+         public static readonly int[] CmdCodes = { 0x6401, 0x6402, 0x6403, 0x6404, 0x6405 };
+ 
+@@ -4080,8 +4097,9 @@
+         const int SuppressReleaseFrames = 60; // ~1 s outside the name-entry session -> re-arm
+         static volatile bool commitPending;  // UI asked for commit; game thread writes the buffer
+         static string commitName;
+         static int autoCountdown = -1;       // scripted auto-fill (test mode)
++        static int autoEsc = -1;             // [namefix] bug3 autotest: DQ4_NAMEINT_AUTO_ESC=1
+         static ushort nativePadMask;         // game thread -> ApplyInputs
+         static readonly object stateLock = new object();
+ 
+         // ---------------------------------------------------------------- in-game flow phases
+@@ -4103,8 +4121,57 @@
+         static readonly int[] writtenCodes = new int[NameSlots];
+         static int writtenSlots;
+         static string writtenName = "";      // name currently written to 0x800FFA28
+ 
++        // ---------------------------------------------------------------- [namefix] bug1 guard
++        // Empty-name submission writes the official default as a placeholder.  When the hero
++        // record ALREADY holds that same placeholder (second book in the same process / back to
++        // the title and a new book), HeroNameMatches() is true the moment the native gender
++        // window opens and the old code mistook that for "gender confirmed" -> it jumped to
++        // PhWatch before the player picked a gender, so the name stayed the male placeholder
++        // (user's "fixed male name" bug).  We therefore remember whether the record was already
++        // prefilled at submit time and never trust the match as a gender-confirm signal then.
++        static bool defaultPrefilled;
++        static bool genderDialogSeen;        // the native gender dialog has been observed open
++        static bool genderConfirmClose;      // the dialog closed after having been open
++        static int genderByteAtOpen = -1;    // 0x8001058F value when the gender window opened
++        static int promptFlagAtOpen = -1;    // 0x800F73E4 value when the gender window opened
++
++        // ---------------------------------------------------------------- [namefix] bug2 backdrop
++        // The game draws its native gender / memory-card dialogs on top of the native Japanese
++        // kana grid.  While they are up we replace the frame with the text-free CN name-entry
++        // background and only let the native dialog windows and the name preview show through at
++        // their original positions (see CompositeGenderBackdrop).
++        public static volatile bool GenderBackdrop;
++        static readonly int[] BdPreview = { 88, 24, 169, 49 };   // exact native preview window frame
++        static readonly int[] BdGender = { 144, 88, 191, 143 };
++        static readonly int[] BdYesNo = { 184, 96, 231, 135 };
++        static readonly int[] BdPrompt = { 8, 160, 247, 223 };
++        static int backdropPolicy = -1;      // DQ4_NAMEINT_GENDER_BACKDROP: 0=off 1=gender 2=prompt
++        static byte[] rectTmp;
++
++        // ---------------------------------------------------------------- [namefix] mode-8 guard
++        // The game has a second free-name flow (immigrant-town naming): 8 characters, 16-byte
++        // buffer at the same 0x800FFA28, NO gender window.  The CN overlay only speaks the 4-char
++        // hero/book flow, so it must never open for the mode-8 flow (a 4-char write would leave a
++        // mixed 4 CN + 4 kana name and could stall おわる).  Detection: RAM[0x800F95E4] == 8
++        // (mode dword reported by the nameflow audit; address/value overridable for QA).
++        static int mode8Guard = -1, mode8Addr = -1, mode8Value = -1;
++        static bool mode8Logged;
++
++        // ---------------------------------------------------------------- [namefix] trace
++        static int traceMode = -1;
++        static bool TraceOn
++        {
++            get
++            {
++                if (traceMode < 0)
++                    traceMode = Environment.GetEnvironmentVariable("DQ4_NAMEINT_TRACE") == "1" ? 1 : 0;
++                return traceMode == 1;
++            }
++        }
++
++
+         // scripted native pad pulses (the game reads the emulated pad; we press exactly one button)
+         static int pulseBtn = -1;
+         static int pulseLeft;
+         static int pulseGap;
+@@ -4390,8 +4457,21 @@
+             if (graceFrames > 0) return false;
+             int mode = p.RamRd16(AddrScreenMode);
+             if (mode != 3) return false;
+             if (p.RamRd16(AddrDialogState) != 0) return false;
++            // [namefix] mode-8 guard: the immigrant-town name flow (8 chars, 16-byte buffer, no
++            // gender window) is NOT supported by this overlay.  Do not auto-open there; the game
++            // keeps its native 8-character kana input (safe fallback, 4-char hero flow unchanged).
++            if (EightCharFlow(p))
++            {
++                if (!mode8Logged)
++                {
++                    mode8Logged = true;
++                    LogPhase("suppress", "8-character native name flow detected (mode8=8) -> CN overlay not opened; native 8-char input kept");
++                }
++                return false;
++            }
++            if (mode8Logged && !NameFlowSessionActive(p)) mode8Logged = false;
+             int idx = p.RamRd16(AddrCursorIdx);
+             if (idx < 0 || idx > 65) return false;
+             if (!CursorCodeOk(p.RamRd16(AddrCursorCode))) return false;
+             // name slots: empty or a valid 2-byte symbol; a pre-filled Japanese kana name is left
+@@ -4518,16 +4598,17 @@
+         // game reports the new frame, so every RAM write here is visible to the game in the SAME
+         // frame.
+         public static void GameFrame(Psx p)
+         {
+-            if (!Enabled) { nativePadMask = 0; return; }
++            if (!Enabled) { nativePadMask = 0; GenderBackdrop = false; return; }
+             pRam = p;
+             curFrame = p.frames;
+             if (graceFrames > 0) graceFrames--;
+             TickPulse();
+ 
+-            if (handover) { HandoverTick(p); return; }
++            if (handover) { HandoverTick(p); if (TraceOn) TraceHandover(p); return; }
+             if (autoDrive) return;              // only used together with the submit hand-over
++            GenderBackdrop = false;             // [namefix] bug2: only during the native hand-over
+ 
+             if (IsOpen)
+             {
+                 // player is editing the name (window mode pauses the game thread; the headless
+@@ -4548,8 +4629,24 @@
+             if (!EnsureLoaded()) { Enabled = false; return; }
+             OpenOverlay(p);
+         }
+ 
++        // [namefix] test trace (DQ4_NAMEINT_TRACE=1): one line per frame during the native
++        // hand-over so the gender-confirm transition can be verified frame by frame.
++        static void TraceHandover(Psx p)
++        {
++            Console.WriteLine("[nameint-trace] f=" + p.frames + " ph=" + phase + " pf=" + phaseFrames +
++                              " dlg=" + p.RamRd16(AddrDialogState) +
++                              " prompt=" + p.RamRd16(AddrPromptFlag) +
++                              " gcur=" + p.RamRd16(AddrGenderCursor) +
++                              " scur=" + p.RamRd16(AddrSaveCursor) +
++                              " gb=0x" + p.RamRd8(AddrHeroGender).ToString("X2") +
++                              " match=" + (HeroNameMatches(p) ? 1 : 0) +
++                              " prefill=" + (defaultPrefilled ? 1 : 0) +
++                              " bd=" + (GenderBackdrop ? 1 : 0) +
++                              " written=\"" + writtenName + "\" hero=\"" + ReadHeroName(p) + "\"");
++        }
++
+         // ---------------------------------------------------------------- submit / native hand-over
+         static void HandoverTick(Psx p)
+         {
+             switch (phase)
+@@ -4576,13 +4673,22 @@
+                 {
+                     defaultFollow = true;
+                     nm = OfficialDefaultName("male");       // placeholder; follows the gender window
+                 }
++                // [namefix] bug1: remember whether the hero record ALREADY equals the name we are
++                // about to write (second book in the same process).  Only for the empty-name path;
++                // a player-typed name is never re-derived from the hero record.
++                defaultPrefilled = defaultFollow && HeroNameEquals(p, nm);
++                genderDialogSeen = false;
++                genderConfirmClose = false;
++                genderByteAtOpen = -1;
++                promptFlagAtOpen = -1;
+                 WriteBuffer(p, nm);
+                 p.RamWr32(AddrCursorIdx, 65);               // owari
+                 p.RamWr32(AddrCursorCode, 0x6405);
+                 LogPhase("submit", "name=\"" + nm + "\" written to 0x" + AddrNameBuf.ToString("X8") +
+-                                   (defaultFollow ? " (empty input: official default name follows the native gender window)"
++                                   (defaultFollow ? " (empty input: official default name follows the native gender window)" +
++                                                    (defaultPrefilled ? "; hero record already held this placeholder -> match-by-name is NOT trusted as gender confirm" : "")
+                                                   : " (player-typed name)") +
+                                    "; native cursor -> owari(65)");
+             }
+             if (phaseFrames == 10 && PulseIdle) StartPulse(PadCircle, 8);
+@@ -4592,10 +4698,15 @@
+                 phaseFrames = 0;
+                 autoGenderMoves = 0;
+                 autoGenderCircleSent = false;
+                 autoGenderCircleFrame = 0;
++                genderDialogSeen = true;
++                genderConfirmClose = false;
++                genderByteAtOpen = p.RamRd8(AddrHeroGender);
++                promptFlagAtOpen = p.RamRd16(AddrPromptFlag);
+                 IsOpen = false;          // hand the screen to the game's native gender window
+                 autoDrive = false;       // the player operates the native window from now on
++                GenderBackdrop = BackdropPolicy() != 0;   // [namefix] bug2: clean CN backdrop
+                 if (ui != null) { ui.Submitting = false; ui.InGame = false; }
+                 LogPhase("gender", "game's native gender window open - the PLAYER selects male/female" +
+                                    (defaultFollow ? " (default name follows the gender)" : " (typed name stays)"));
+                 return;
+@@ -4606,42 +4717,63 @@
+         // The native gender window is the game's own window and is operated by the player.  For an
+         // empty submission the official default name mirrors the native gender cursor while the
+         // window is open; the game copies the name slots into the hero record when the player
+         // confirms the gender, so the name that gets saved always matches the final gender.
++        //
++        // [namefix] bug1: the hero record is NOT a reliable "gender confirmed" signal when it
++        // already held the placeholder before the submit (second book in one process).  The real
++        // confirmation is the gender dialog closing after having been open (the window is
++        // confirm-only).  A match-by-name only counts immediately when the record was not
++        // prefilled; otherwise we wait for the close and then force the gender-correct default.
+         static void GenderTick(Psx p)
+         {
+             phaseFrames++;
+-            if (HeroNameMatches(p))
++            int dlg = p.RamRd16(AddrDialogState);
++            if (dlg != 0) genderDialogSeen = true;
++            else if (genderDialogSeen) genderConfirmClose = true;
++
++            bool nameMatch = HeroNameMatches(p);
++            bool trustedMatch = nameMatch && !defaultPrefilled;
++            // [namefix] bug1: the native dialog id (0x800F73E4) becomes 1 exactly when the gender
++            // window is confirmed and the memory-card prompt is set up.  This is the real
++            // confirmation event: it also works when the prefilled hero record made the name
++            // already match before the player picked a gender.
++            bool promptUp = p.RamRd16(AddrPromptFlag) != 0 && promptFlagAtOpen == 0;
++            if (trustedMatch || promptUp || (genderConfirmClose && nameMatch))
+             {
+                 int gb = p.RamRd8(AddrHeroGender);
+                 LastGenderByte = gb;
+                 // Safety net (same-frame confirm): if the game copied the placeholder before our
+                 // poll could mirror the final gender, rewrite the name slots AND the hero record
+                 // with the default that matches the final gender.  This still happens before the
+                 // book is written to the memory card in the native save chain.
+-                if (defaultFollow)
+-                {
+-                    string want = gb == 0x81 ? OfficialDefaultName("female") : OfficialDefaultName("male");
+-                    if (!HeroNameEquals(p, want))
+-                    {
+-                        WriteBuffer(p, want);
+-                        WriteHeroRecord(p, want);
+-                        LogPhase("gender", "default name corrected after the gender confirm -> \"" + want + "\"");
+-                    }
+-                }
++                if (defaultFollow) EnforceDefaultName(p, promptUp ? "prompt opened" : "gender confirm");
++                else if (!nameMatch) SyncHeroFromWritten(p);
+                 LogPhase("gender", "gender confirmed (byte=0x" + gb.ToString("X2") + ", " +
+-                                   (gb == 0x81 ? "female" : "male") + "); hero name=\"" + ReadHeroName(p) +
++                                   (gb == 0x81 ? "female" : "male") + "; promptFlag=" + (promptUp ? 1 : 0) +
++                                   ", prefilled=" + (defaultPrefilled ? 1 : 0) + "); hero name=\"" + ReadHeroName(p) +
+                                    "\"; native memory-card prompt / save chain next");
+-                phase = PhWatch;
+-                phaseFrames = 0;
+-                autoSaveMoves = 0;
+-                autoSaveCircleSent = false;
+-                autoSaveCircleFrame = 0;
++                EnterWatch(p);
+                 return;
+             }
+-            if (p.RamRd16(AddrDialogState) == 0 && phaseFrames > 30)
+-            {
+-                FinishHandover("native gender window closed without a confirmed gender; native input left to the game");
++            if (genderConfirmClose)
++            {
++                // Dialog closed but the hero record does not carry our name: the gender IS
++                // confirmed (the window is confirm-only).  Force the gender-correct name now.
++                if (defaultFollow) EnforceDefaultName(p, "gender dialog closed");
++                else SyncHeroFromWritten(p);
++                LogPhase("gender", "gender window closed (match=" + (nameMatch ? 1 : 0) +
++                                   " prefilled=" + (defaultPrefilled ? 1 : 0) + "); gender-correct name enforced");
++                EnterWatch(p);
++                return;
++            }
++            if (dlg == 0 && phaseFrames > 30)
++            {
++                // Never observed an open gender dialog (weird state): do not fall back to the
++                // native kana grid; keep the name consistent with the gender byte and move on.
++                if (defaultFollow) EnforceDefaultName(p, "gender dialog gone");
++                else SyncHeroFromWritten(p);
++                FinishHandover("native gender window closed without a confirmed gender; name forced from gender byte");
+                 return;
+             }
+             if (defaultFollow)
+             {
+@@ -4661,9 +4793,14 @@
+                 int cur = p.RamRd16(AddrGenderCursor);
+                 if (cur != want)
+                 {
+                     autoGenderMoves++;
+-                    if (autoGenderMoves > 8) { FallBackToNative("gender cursor will not move"); return; }
++                    if (autoGenderMoves > 8)
++                    {
++                        if (defaultFollow) EnforceDefaultName(p, "autotest gender cursor stuck");
++                        FinishHandover("autotest: gender cursor will not move");
++                        return;
++                    }
+                     StartPulse(PadDown, 5);                 // 2-item list: either direction toggles
+                 }
+                 else if (!autoGenderCircleSent)
+                 {
+@@ -4673,9 +4810,27 @@
+                     LogPhase("gender", "autotest: injected native Circle for gender=" + (want == 0 ? "male" : "female"));
+                 }
+                 else if (phaseFrames > autoGenderCircleFrame + 90) autoGenderCircleSent = false;   // retry
+             }
+-            if (phaseFrames > 900) { FallBackToNative("gender dialog did not close"); return; }
++            if (phaseFrames > 900)
++            {
++                // Last-resort: never drop the player back to the native kana grid; force the name
++                // from the final gender byte and continue with the native save chain.
++                if (defaultFollow) EnforceDefaultName(p, "gender confirm timeout");
++                FinishHandover("gender dialog did not close; name forced from gender byte");
++                return;
++            }
++        }
++
++        // Shared post-confirm transition: switch to the native memory-card watch phase.
++        static void EnterWatch(Psx p)
++        {
++            phase = PhWatch;
++            phaseFrames = 0;
++            autoSaveMoves = 0;
++            autoSaveCircleSent = false;
++            autoSaveCircleFrame = 0;
++            GenderBackdrop = BackdropPolicy() != 0 && p.RamRd16(AddrScreenMode) == 3;
+         }
+ 
+         // After the gender confirm the game shows its native "record this adventure book to the
+         // memory card?" prompt and then the whole native save chain.  The overlay is gone; we only
+@@ -4684,10 +4839,20 @@
+         static void WatchTick(Psx p)
+         {
+             phaseFrames++;
+             int mode = p.RamRd16(AddrScreenMode);
++            int dlg = p.RamRd16(AddrDialogState);
++            bool promptUp = p.RamRd16(AddrPromptFlag) != 0;   // [namefix] native memcard prompt id
++            // [namefix] bug1 final guarantee: while the native memory-card prompt is up, make sure
++            // the hero record carries the official default of the FINAL gender (covers a same-frame
++            // confirm / a stale prefilled record).  A player-typed name is never touched.
++            if (defaultFollow && dlg != 0 && (phaseFrames <= 2 || (phaseFrames & 7) == 0))
++                EnforceDefaultName(p, "memory-card prompt");
++            // [namefix] bug2: keep the clean CN backdrop while the native prompt/dialog is up.
++            if (GenderBackdrop && BackdropPolicy() == 2 && dlg == 0 && phaseFrames > 120)
++                GenderBackdrop = false;
+             if (!string.IsNullOrEmpty(AutoDir) && !autoSaveCircleSent &&
+-                phaseFrames >= 30 && PulseIdle && p.RamRd16(AddrDialogState) != 0)
++                phaseFrames >= 30 && PulseIdle && (promptUp || dlg != 0))
+             {
+                 int want = AutoSaveYes ? 0 : 1;
+                 int cur = p.RamRd16(AddrSaveCursor);
+                 if (cur != want)
+@@ -4836,13 +5001,19 @@
+             phase = PhIdle;
+             autoDrive = false;
+             handover = false;
+             defaultFollow = false;
++            defaultPrefilled = false;
++            genderDialogSeen = false;
++            genderConfirmClose = false;
++            GenderBackdrop = false;         // [namefix] bug2
+             writtenSlots = 0;
+             writtenName = "";
+             IsOpen = true;
+             OpenCount++;
+-            ui.SetStatus("\u62FC\u97F3\u9009\u5B57\uFF0C\u6700\u591A 4 \u5B57\uFF1BStart/Enter=\u63D0\u4EA4\uFF0CESC=\u539F\u751F\u5047\u540D", false);
++            ui.SetStatus("\u62FC\u97F3\u9009\u5B57\uFF0C\u6700\u591A 4 \u5B57\uFF1BStart/Enter=\u63D0\u4EA4" +
++                         (EscFallsBackToNative() ? "\uFF0CESC=\u539F\u751F\u5047\u540D" : "\uFF0CESC=\u6E05\u7A7A\u62FC\u97F3"),
++                         false);
+             LogPhase("open", "native name grid detected -> overlay open (mode=3 idx=" +
+                              p.RamRd16(AddrCursorIdx) + " pre=\"" + pre + "\")");
+             if (!string.IsNullOrEmpty(CompositeShotDir))
+             {
+@@ -4861,11 +5032,15 @@
+ 
+         static void FinishHandover(string why)
+         {
+             DoneCount++;
++            // [namefix] bug1: last chance to make the empty-name default match the final gender
++            // before the native save chain continues (the hero record is what the card stores).
++            if (defaultFollow && pRam != null) { try { EnforceDefaultName(pRam, "finish hand-over"); } catch (Exception) { } }
+             handover = false;
+             autoDrive = false;
+             phase = PhIdle;
++            GenderBackdrop = false;         // [namefix] bug2
+             suppress = true;                // this session only; released by TickSuppressRelease()
+             suppressIdleFrames = 0;
+             graceFrames = 0;
+             try
+@@ -4883,16 +5058,98 @@
+             handover = false;
+             autoDrive = false;
+             IsOpen = false;
+             phase = PhIdle;
++            GenderBackdrop = false;         // [namefix] bug2
+             suppress = true;                // this session only; released by TickSuppressRelease()
+             suppressIdleFrames = 0;
+             try
+             {
+                 if (ui != null) { ui.Submitting = false; ui.InGame = false; }
+             }
+             catch (Exception) { }
+             LogPhase("fallback", why + " -> native input for this session");
++        }
++
++        // [namefix] bug1 helpers -------------------------------------------------------------
++        // Full hero-record compare (4 slots, missing chars are 0x0000) against a CN-name string.
++        static bool HeroRecordEquals(Psx p, string name)
++        {
++            if (name == null) name = "";
++            for (int i = 0; i < NameSlots; i++)
++            {
++                int expected = i < name.Length ? CodeForChar(name[i]) : 0;
++                int b0 = p.RamRd8(AddrHeroName + (uint)(i * 2));
++                int b1 = p.RamRd8(AddrHeroName + (uint)(i * 2 + 1));
++                if (((b0 << 8) | b1) != expected) return false;
++            }
++            return true;
++        }
++
++        // Force the official default that matches the FINAL gender byte into both the name slots
++        // and the hero record.  Only used for the empty-name path (defaultFollow); a player-typed
++        // name is never rewritten.
++        static void EnforceDefaultName(Psx p, string why)
++        {
++            int gb = p.RamRd8(AddrHeroGender);
++            LastGenderByte = gb;
++            string want = gb == 0x81 ? OfficialDefaultName("female") : OfficialDefaultName("male");
++            bool changed = false;
++            if (WrittenNameDiffers(want)) { WriteBuffer(p, want); changed = true; }
++            if (!HeroRecordEquals(p, want)) { WriteHeroRecord(p, want); changed = true; }
++            if (changed)
++                LogPhase("gender", "default name enforced (" + why + ") -> \"" + want +
++                                   "\" (genderByte=0x" + gb.ToString("X2") + ")");
++        }
++
++        // Typed-name path: the slots are authoritative; if the game did not copy them into the
++        // hero record (or a stale record is still there), write the typed codes directly.
++        static void SyncHeroFromWritten(Psx p)
++        {
++            if (writtenSlots <= 0) return;
++            bool same = true;
++            for (int i = 0; i < NameSlots; i++)
++            {
++                int expect = i < writtenSlots ? writtenCodes[i] : 0;
++                int code = (p.RamRd8(AddrHeroName + (uint)(i * 2)) << 8) | p.RamRd8(AddrHeroName + (uint)(i * 2 + 1));
++                if (code != expect) { same = false; break; }
++            }
++            if (!same)
++            {
++                WriteHeroRecord(p, writtenName);
++                LogPhase("gender", "hero record synced from the submitted name \"" + writtenName + "\"");
++            }
++        }
++
++        // [namefix] bug2: 0 = off, 1 = only the gender window, 2 = gender window + memcard prompt.
++        static int BackdropPolicy()
++        {
++            if (backdropPolicy >= 0) return backdropPolicy;
++            string env = Environment.GetEnvironmentVariable("DQ4_NAMEINT_GENDER_BACKDROP");
++            if (env == "0" || env == "off" || env == "false") backdropPolicy = 0;
++            else if (env == "gender" || env == "1") backdropPolicy = 1;
++            else backdropPolicy = 2;
++            return backdropPolicy;
++        }
++
++        // [namefix] mode-8 guard: is the game in the 8-character (immigrant town) name flow?
++        static bool EightCharFlow(Psx p)
++        {
++            if (mode8Guard < 0)
++            {
++                string g = Environment.GetEnvironmentVariable("DQ4_NAMEINT_SUPPRESS_MODE8");
++                mode8Guard = (g == "0" || g == "off" || g == "false") ? 0 : 1;
++                mode8Addr = unchecked((int)0x800F95E4);
++                mode8Value = 8;
++                string a = Environment.GetEnvironmentVariable("DQ4_NAMEINT_MODE8_ADDR");
++                if (!string.IsNullOrEmpty(a)) { try { mode8Addr = (int)Convert.ToUInt32(a, 16); } catch (Exception) { } }
++                string v = Environment.GetEnvironmentVariable("DQ4_NAMEINT_MODE8_VAL");
++                if (!string.IsNullOrEmpty(v)) { try { mode8Value = Convert.ToInt32(v, 16); } catch (Exception) { } }
++            }
++            if (mode8Guard == 0) return false;
++            int val;
++            try { val = (int)p.RamRd32((uint)mode8Addr); } catch (Exception) { return false; }
++            return val == mode8Value;
+         }
+ 
+         static bool HeroNameMatches(Psx p)
+         {
+@@ -4939,9 +5196,24 @@
+             if (ui == null || ui.Submitting) return;
+             if (autoCountdown > 0)
+             {
+                 autoCountdown--;
+-                if (autoCountdown == 0) AutoFillAndConfirm();
++                if (autoCountdown == 0)
++                {
++                    // [namefix] bug3 autotest hook: press ESC twice before submitting; CN mode must
++                    // keep the overlay open (no native kana fallback).
++                    if (autoEsc < 0)
++                        autoEsc = Environment.GetEnvironmentVariable("DQ4_NAMEINT_AUTO_ESC") == "1" ? 1 : 0;
++                    if (autoEsc == 1)
++                    {
++                        ui.HandleKey(Keys.Escape); SyncUi();
++                        bool stillOpen1 = IsOpen;
++                        ui.HandleKey(Keys.Escape); SyncUi();
++                        Console.WriteLine("[nameint] autotest: ESC x2 -> IsOpen=" + (IsOpen ? 1 : 0) +
++                                          " (after1=" + (stillOpen1 ? 1 : 0) + ", expected 1/1 in CN mode)");
++                    }
++                    AutoFillAndConfirm();
++                }
+             }
+         }
+ 
+         // ---------------------------------------------------------------- input from the UI thread
+@@ -4969,9 +5241,38 @@
+         static void SyncUi()
+         {
+             if (ui == null) return;
+             if (ui.Confirmed) { ui.Confirmed = false; RequestSubmit(ui.CurrentName); return; }
+-            if (ui.WantExit) RequestCancel();
++            if (ui.WantExit)
++            {
++                ui.WantExit = false;   // consumed (either closes or is ignored)
++                // [namefix] bug3: in CN/EN overlay mode ESC must NOT hand the player to the native
++                // Japanese kana grid any more.  The overlay keeps running and tells the player to
++                // submit with Start/Enter; only the JP overlay mode (and the
++                // DQ4_NAMEINT_ESC_NATIVE=1 A/B override) keeps the old fallback.
++                if (EscFallsBackToNative()) { RequestCancel(); return; }
++                ui.SetStatus("\u53D6\u6D88\u5DF2\u7981\u7528\uFF1A\u4E2D\u6587\u53D6\u540D\u4E0D\u8FD4\u56DE\u539F\u751F\u5047\u540D\u8F93\u5165\uFF1B\u6309 Start/Enter \u63D0\u4EA4\u3002", false);
++                LogPhase("esc", "CN mode: ESC/back ignored, overlay stays open (native kana fallback disabled)");
++            }
++        }
++
++        // [namefix] bug3: who is allowed to fall back to the native kana input on ESC/back?
++        //   DQ4_NAMEINT_ESC_NATIVE=1  -> always (byte-identical FINAL24 behaviour, A/B switch)
++        //   DQ4_NAMEINT_ESC_NATIVE=0  -> never
++        //   unset                     -> only the JP overlay language (JP mode keeps the old behaviour)
++        static int escNativeMode = -1;
++        static bool EscFallsBackToNative()
++        {
++            if (escNativeMode < 0)
++            {
++                string env = Environment.GetEnvironmentVariable("DQ4_NAMEINT_ESC_NATIVE");
++                if (env == "1") escNativeMode = 1;
++                else if (env == "0") escNativeMode = 0;
++                else escNativeMode = 2;
++            }
++            if (escNativeMode == 1) return true;
++            if (escNativeMode == 0) return false;
++            return ui != null && ui.Language == NameInputUi.LangJp;
+         }
+ 
+         // Pad Start / keyboard Enter submit -> write the name (empty = official default placeholder)
+         // and hand the flow over to the game's own native gender window.  The overlay closes as soon
+@@ -5016,8 +5317,9 @@
+             autoDrive = false;
+             handover = false;
+             phase = PhIdle;
+             IsOpen = false;
++            GenderBackdrop = false;         // [namefix] bug2
+             CancelCount++;
+             if (ui != null) { ui.InGame = false; ui.Submitting = false; }
+             LogPhase("cancel", "ESC -> native kana input for this name-entry session");
+         }
+@@ -5369,8 +5671,145 @@
+         }
+ 
+         static bool compositeScaleLogged;
+ 
++        // ---------------------------------------------------------------- [namefix] bug2 composite
++        // The game's own gender / memory-card dialogs are drawn on top of the native Japanese
++        // kana grid.  While they are up we replace the frame with the text-free CN name-entry
++        // background and keep only the native dialog windows + the name preview visible at their
++        // original positions, so the player never sees the Japanese name-entry screen behind them.
++        // Rectangles are native 256x240 coordinates; display-space scaling uses the same
++        // nearest-neighbour mapping as Composite().
++        static int backdropShots;
++        public static void CompositeGenderBackdrop(byte[] bgra, int w, int h)
++        {
++            if (!GenderBackdrop || ui == null) return;
++            if (w < 1 || h < 1 || bgra == null || bgra.Length < w * h * 4) return;
++            NameCanvas canvas = ui.BackdropCanvas;
++            if (canvas == null || canvas.Px == null) return;
++            const int VW = NameInputUi.VW, VH = NameInputUi.VH;
++            int policy = BackdropPolicy();
++            int safePhase = phase;
++            bool watchPhase = (safePhase == PhWatch);
++
++            bool keepGender = BorderPresent(bgra, w, h, BdGender, 130);
++            bool keepYesNo = watchPhase && policy == 2 && BorderPresent(bgra, w, h, BdYesNo, 130);
++            bool keepPrompt = watchPhase && policy == 2 && BorderPresent(bgra, w, h, BdPrompt, 165);
++
++            int[] kx0 = new int[4], kx1 = new int[4], ky0 = new int[4], ky1 = new int[4];
++            int n = 0;
++            if (keepGender) AddRect(kx0, kx1, ky0, ky1, ref n, BdGender, VW, VH, w, h);
++            if (keepYesNo) AddRect(kx0, kx1, ky0, ky1, ref n, BdYesNo, VW, VH, w, h);
++            if (keepPrompt) AddRect(kx0, kx1, ky0, ky1, ref n, BdPrompt, VW, VH, w, h);
++            // the name preview sits on the same text-free background, so it is always kept
++            AddRect(kx0, kx1, ky0, ky1, ref n, BdPreview, VW, VH, w, h);
++            // sort by x0 (n <= 4)
++            for (int i = 1; i < n; i++)
++                for (int j = i; j > 0 && kx0[j - 1] > kx0[j]; j--)
++                {
++                    int t;
++                    t = kx0[j - 1]; kx0[j - 1] = kx0[j]; kx0[j] = t;
++                    t = kx1[j - 1]; kx1[j - 1] = kx1[j]; kx1[j] = t;
++                    t = ky0[j - 1]; ky0[j - 1] = ky0[j]; ky0[j] = t;
++                    t = ky1[j - 1]; ky1[j - 1] = ky1[j]; ky1[j] = t;
++                }
++
++            int stepX = (int)((long)VW * 65536 / w);
++            int stepY = (int)((long)VH * 65536 / h);
++            int[] sxArr = new int[4], exArr = new int[4];
++            for (int y = 0; y < h; y++)
++            {
++                int sy = (int)(((long)y * stepY) >> 16);
++                if (sy >= VH) sy = VH - 1;
++                int srcRow = sy * VW;
++                int dstRow = y * w * 4;
++                int kn = 0;
++                for (int i = 0; i < n; i++)
++                    if (y >= ky0[i] && y < ky1[i])
++                    {
++                        int s = kx0[i];
++                        if (s > w) s = w;
++                        int e = kx1[i];
++                        if (e > w) e = w;
++                        if (e > s) { sxArr[kn] = s; exArr[kn] = e; kn++; }
++                    }
++                int x = 0;
++                int k = 0;
++                while (x < w)
++                {
++                    if (k < kn && x >= sxArr[k]) { x = exArr[k]; k++; continue; }
++                    int next = k < kn ? sxArr[k] : w;
++                    if (next > w) next = w;
++                    if (next <= x) { k++; continue; }
++                    for (; x < next; x++)
++                    {
++                        int sx = (int)(((long)x * stepX) >> 16);
++                        if (sx >= VW) sx = VW - 1;
++                        int px = canvas.Px[srcRow + sx];
++                        int o = dstRow + x * 4;
++                        bgra[o] = (byte)(px & 0xFF);
++                        bgra[o + 1] = (byte)((px >> 8) & 0xFF);
++                        bgra[o + 2] = (byte)((px >> 16) & 0xFF);
++                        bgra[o + 3] = 255;
++                    }
++                }
++            }
++            if (!string.IsNullOrEmpty(AutoDir) && bgShotWanted())
++            {
++                try
++                {
++                    Directory.CreateDirectory(AutoDir);
++                    SaveBgra(Path.Combine(AutoDir, "backdrop_s" + (++backdropShots) + "_ph" + safePhase + ".png"), bgra, w, h);
++                }
++                catch (Exception) { }
++            }
++        }
++
++        static bool bgShotWanted()
++        {
++            string e = Environment.GetEnvironmentVariable("DQ4_NAMEINT_BACKDROP_SHOT");
++            return e == "1";
++        }
++
++        static void AddRect(int[] x0, int[] x1, int[] y0, int[] y1, ref int n, int[] r,
++                            int VW, int VH, int w, int h)
++        {
++            if (n >= x0.Length) return;
++            x0[n] = (int)((long)r[0] * w / VW);
++            x1[n] = (int)(((long)r[2] * w + VW - 1) / VW);
++            y0[n] = (int)((long)r[1] * h / VH);
++            y1[n] = (int)(((long)r[3] * h + VH - 1) / VH);
++            n++;
++        }
++
++        // Is the bright dialog border (top edge of rect r) visible in the game frame?  Used so a
++        // dialog that is not drawn yet is NEVER cut out of the backdrop (no kana leak).
++        static bool BorderPresent(byte[] bgra, int w, int h, int[] r, int thr)
++        {
++            int y = (int)((long)r[1] * h / NameInputUi.VH);
++            int band = h / NameInputUi.VH;
++            if (band < 1) band = 1;
++            int xa = (int)((long)(r[0] + 3) * w / NameInputUi.VW);
++            int xb = (int)((long)(r[2] - 3) * w / NameInputUi.VW);
++            if (xb <= xa) return false;
++            int bright = 0, total = 0;
++            for (int yy = y; yy < y + band && yy < h; yy++)
++            {
++                if (yy < 0) continue;
++                for (int x = xa; x < xb; x++)
++                {
++                    if (x < 0 || x >= w) continue;
++                    int o = (yy * w + x) * 4;
++                    int bb = bgra[o], gg = bgra[o + 1], rr = bgra[o + 2];
++                    int mn = rr < gg ? rr : gg;
++                    if (bb < mn) mn = bb;
++                    if (mn >= thr) bright++;
++                    total++;
++                }
++            }
++            return total > 0 && bright * 100 >= total * 55;
++        }
++
+         static void SaveBgra(string path, byte[] bgra, int w, int h)
+         {
+             using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+             {
+--- a/src/win.cs
++++ b/src/win.cs
+@@ -1712,9 +1712,12 @@
+                         if (screenshotPending) { screenshotPending = false; CaptureDisplay(); P3PresentSyncCapture(); TrySaveScreenshot(); }
+                         Thread.Sleep(10);
+                         continue;
+                     }
+-                    if (zeroCpuCompose) LeaveZeroCpuCompose();
++                    if (zeroCpuCompose && !NameInputNative.GenderBackdrop) LeaveZeroCpuCompose();
++                    // [namefix] bug2：性别/记忆卡原生窗口期间强制 CPU 合成，才能把 CN 干净底图
++                    // 叠到游戏帧上（8x 零拷贝档位也走这条，退出后自动恢复 GPU 直呈）。
++                    if (NameInputNative.GenderBackdrop && zeroCopyActive && !zeroCpuCompose) EnterZeroCpuCompose();
+ 
+                     if (fastBooting)
+                     {
+                         if (FastBootStep())
+@@ -3194,13 +3197,17 @@
+                 if (panelOn) panel.Composite(paintScratch, w, h, ovs);
+                 // 中文取名覆盖层：整个画面直接覆盖原生假名格子
+                 if (nameOn) NameInputNative.Composite(paintScratch, w, h);
+                 if (nameOn) NameInputNative.MaybeWriteCompositeProbes();   // test-only composite probe (UI thread)
++                // [namefix] bug2：原生性别窗/记忆卡提示显示期间，用 CN 干净底图替换日文假名格背景，
++                // 只保留原生小窗与名字预览（见 NameInputNative.CompositeGenderBackdrop）。
++                else if (NameInputNative.GenderBackdrop) NameInputNative.CompositeGenderBackdrop(paintScratch, w, h);
+                 // ESC 退出确认：与游戏像素同观感比例的游戏风格窗口
+                 if (exitOn) DrawExitConfirm(paintScratch, w, h, ovs);
+                 bool noticeOn = quickNoticeMsg.Length > 0 && Environment.TickCount < quickNoticeUntil;
+                 if (noticeOn) DrawQuickNotice(paintScratch, w, h, ovs);
+-                if (panelOn || nameOn || exitOn || noticeOn || ver != lastPaintVersion || w != lastPaintW || h != lastPaintH)
++                if (panelOn || nameOn || exitOn || noticeOn || NameInputNative.GenderBackdrop ||
++                    ver != lastPaintVersion || w != lastPaintW || h != lastPaintH)
+                 {
+                     UploadGameFrame(w, h);
+                     lastPaintVersion = ver;
+                     lastPaintW = w;
+@@ -3856,9 +3863,15 @@
+                 e.SuppressKeyPress = true;
+                 return;
+             }
+             // F1 no longer changes window scale (user request); use the settings panel / manual resize.
+-            if (e.KeyCode == Keys.F2) { screenshotPending = true; return; }
++            if (e.KeyCode == Keys.F2)
++            {
++                // [namefix] bug2：干净底图期间 F2 也要保存“玩家看到的合成帧”，不是纯游戏帧
++                if (NameInputNative.GenderBackdrop) nameShotPending = true;
++                else screenshotPending = true;
++                return;
++            }
+             // F8 = 运行时中日文切换（langtoggle.cs）；Ctrl+F8 = 原 displayfx 循环（过滤/宽高比）
+             if (e.KeyCode == Keys.F8)
+             {
+                 if (e.Control) CycleDisplayFx();

@@ -1,0 +1,8 @@
+# Git LFS for the large runtime binaries committed under runtime\.
+# dq4pc.exe alone is ~166 MB, above GitHub's 100 MB regular-file limit.
+runtime/*.exe filter=lfs diff=lfs merge=lfs -text
+runtime/*.dll filter=lfs diff=lfs merge=lfs -text
+runtime/*.bin filter=lfs diff=lfs merge=lfs -text
+runtime/**/*.exe filter=lfs diff=lfs merge=lfs -text
+runtime/**/*.dll filter=lfs diff=lfs merge=lfs -text
+runtime/**/*.bin filter=lfs diff=lfs merge=lfs -text

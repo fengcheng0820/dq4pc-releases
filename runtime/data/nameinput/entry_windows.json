@@ -1,0 +1,37 @@
+{
+  "source": "build/tmp/lead/nameA/frame_04450.png",
+  "rects": {
+    "list": [
+      16,
+      16,
+      127,
+      55
+    ],
+    "preview": [
+      88,
+      24,
+      166,
+      47
+    ],
+    "main": [
+      16,
+      56,
+      239,
+      175
+    ]
+  },
+  "zorder": [
+    "list",
+    "preview",
+    "main"
+  ],
+  "inpaint": {
+    "method": "SOR harmonic",
+    "iters": 1051,
+    "last_delta": 0.01854705810546875
+  },
+  "screen": [
+    256,
+    240
+  ]
+}

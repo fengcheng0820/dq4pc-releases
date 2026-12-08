@@ -1,0 +1,40 @@
+control  166008934 B 6F1330C036899841B5CAF6063061B038D22AC94A49D8F0E2D5D537F2A5059950
+interp   166008934 B 57C88BA790767B0FE1CE90EEAAFC774ECE2A71C3BA045C9F860D27558B59F5B2
+settings 166008934 B A6BC146A8176CB196EA22CEC3FD1734460D021CA86A8E42A5E5F1072C0A04626
+merged   166008934 B 5E7305820AC7DCADAC13CF20268A9321236C6E34EAFFC54FDFC9BBC4245C2BE3
+PASS: pristine-source rebuild == shipped 6F1330C0 (SDK 8.0.428, same publish flags)
+PASS: all four builds are 166008934 B (single-file R2R, same toolchain)
+
+diff(interp,   control) :  70287544 B  (R2R code layout shift from the added guarded branch)
+diff(settings, control) :        78 B
+diff(merged,   interp)  :        79 B
+diff(merged,   settings):  70287545 B  (R2R code layout shift; same cause as interp delta)
+
+glyph PATCH_MANIFEST: 8 single-byte patches (base exe 6F1330C0 -> glyph candidate 2D4FF7B6)
+PASS: merged-vs-interp contains the same 8 glyph payload bytes at manifest offsets +32
+      (the +32 B shift is the dq4pc.dll layout delta caused by the added records branch)
+
+settings-vs-control: 8 glyph payload bytes + 70 build-metadata bytes in 5 ranges:
+  @17862792..17862794 (3 B) checksum fragment (3B)   bytes 95d692 -> 2e92b7
+  @19838984..19838999 (16 B) deterministic-build hash (16B) bytes 5da75978f6f17543b2dea4840b3e0aa7 -> 688e2f5cde1dd2478d882976b9cb6fd9
+  @76238984..76238987 (4 B) checksum fragment (4B)   bytes bb91e5b7 -> a38950f1
+  @84570744..84570759 (16 B) deterministic-build hash (16B) bytes 5da75978f6f17543b2dea4840b3e0aa7 -> 688e2f5cde1dd2478d882976b9cb6fd9
+  @165996401..165996431 (31 B) hash string (31B)        bytes 594745446337324d5a5a466767594153 -> 464f355f736535626b4b4f437073516a
+
+IL ldc.i4 0x8014363C occurrences    control=0 settings=0 interp=1 merged=1
+PASS: the records hook branch exists in interp+merged and in neither base build
+
+settings.cs b64 lines changed: 2
+  chars differing=[(88, 'A', 'B'), (90, 'X', 'H')]
+  copies: old in control=2 interp=2 ; new in settings=2 merged=2
+  chars differing=[(23, 'A', 'I'), (26, 'k', 'E')]
+  copies: old in control=2 interp=2 ; new in settings=2 merged=2
+PASS: both changed base64 lines appear in exactly 2 copies, old text fully replaced
+
+source files differing control vs merged: ['interp.cs', 'settings.cs']
+PASS: control src == build\tmp\final-m2m3m4-merge\src (61 files); merged differs in exactly interp.cs + settings.cs
+interp.cs merged sha256 = 4A2050FC5E975607BA83CC754A47A02541C2D8EF5804927EA962FE6794CD9F66
+PASS: interp.cs byte-identical to the textfix-records deliverable patched source
+
+AUDIT OK: merged exe = shipped 6F1330C0 source + records interp hook + glyph U+6E38 fix;
+the only non-code/hash byte changes are the delivered glyph payload bytes.

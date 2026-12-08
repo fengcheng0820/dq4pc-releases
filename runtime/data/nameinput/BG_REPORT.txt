@@ -1,0 +1,32 @@
+DQ4 name-entry background/window fidelity report
+source frame: build/tmp/lead/nameA/frame_04450.png (256x240)
+window rects (inclusive):
+  list     x=16..127 y=16..55 (112x40)
+  preview  x=88..166 y=24..47 (79x24)
+  main     x=16..239 y=56..175 (224x120)
+inpainting: SOR iters=1051 last_delta=0.019, masked px=32296
+inpainting holdout test (91x41 background rect): mean_abs=3.07 max_abs=12.0
+chrome fit (game text pixels rejected via bright/dark mask):
+  list     rows=36 keptpx=2648 k(1-alpha)=0.448 mean_abs=8.98 max_abs=57.1
+  preview  rows=20 keptpx=1300 k(1-alpha)=0.341 mean_abs=5.90 max_abs=21.8
+  main     rows=116 keptpx=22120 k(1-alpha)=0.526 mean_abs=4.22 max_abs=41.7
+
+sample points (x,y)  game_frame_rgb  base_rgb  base-vs-game  note
+  bg_sky_right         (248, 30)  (57, 148, 239)  (57, 148, 239)   dmax=  0  background (unchanged pixel)
+  bg_sky_top           (200, 12)  (99, 165, 247)  (99, 165, 247)   dmax=  0  background (unchanged pixel)
+  bg_grass_left        (  4,120)  (165, 231, 156) (165, 231, 156)  dmax=  0  background (unchanged pixel)
+  bg_grass_bottom      (128,225)  (82, 189, 74)   (82, 189, 74)    dmax=  0  background (unchanged pixel)
+  bg_grass_right       (250,200)  (74, 165, 99)   (74, 165, 99)    dmax=  0  background (unchanged pixel)
+  bg_left_mid          (  8, 90)  (181, 231, 181) (181, 231, 181)  dmax=  0  background (unchanged pixel)
+  main_interior_top    ( 30, 62)  (90, 115, 99)   (93, 113, 99)    dmax=  3  in window (game text may be here)
+  main_interior_mid    ( 30,100)  (74, 107, 82)   (77, 109, 83)    dmax=  3  in window (game text may be here)
+  main_interior_low    ( 30,140)  (66, 107, 66)   (60, 104, 66)    dmax=  6  in window (game text may be here)
+  main_interior_bottom ( 30,170)  (49, 99, 49)    (50, 101, 51)    dmax=  2  in window (game text may be here)
+  main_right_side      (232,100)  (33, 74, 90)    (26, 77, 89)     dmax=  7  in window (game text may be here)
+  preview_interior     ( 92, 32)  (82, 99, 115)   (76, 101, 114)   dmax=  6  in window (game text may be here)
+  list_interior        ( 20, 30)  (107, 115, 115) (108, 117, 115)  dmax=  2  in window (game text may be here)
+
+window-region chrome diff (text pixels excluded via iterated robust fit):
+  list     pixels=4480 kept=3580 mean_abs=3.35 p95=7.9 max=22.8
+  preview  pixels=1896 kept=1658 mean_abs=4.50 p95=10.5 max=21.2
+  main     pixels=26880 kept=23474 mean_abs=3.98 p95=7.4 max=41.7

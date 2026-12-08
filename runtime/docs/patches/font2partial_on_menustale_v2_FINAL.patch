@@ -1,0 +1,580 @@
+--- a/f2menu12.cs
++++ b/f2menu12.cs
+@@ -1,77 +1,196 @@
+-﻿// f2menu12.cs — EXPERIMENT: render the in-game first-level command menu with 12x13 (font2-size) CN glyphs
+-// by injecting 12x13 glyphs into the font1 atlas page (VRAM 4bpp, x=896, y=0, 256x126)
+-// and patching the font1 sprite width/advance from 8 -> 12 at 0x80087350.
++// f2menu12.cs — 部分窗口 font1(8x14) -> font2 字号(12x13) 切换（font2partial 候选）
+ //
+-// 只用于实验构建（build\tmp\fontmode\font2menu），不进主 src。
+-// 图集采样路径不变：U=(cell&31)*8, V=(cell>>5)*14, cell=idx>>1；12px 字形占两个相邻 8px cell
+-// 的前 12px（cell 对 (2k,2k+1) 作为一个 16px 宽槽位），像素值 5（两 plane 同字形，两个 CLUT bank 都可见）。
++// 设计（与早期 fontmode 实验路径的区别）：
++//   1) lookup 阶段**不接管**：F2Menu12.OnLookup 只记录“待定字形”（CN 码 + glyph），
++//      随后照常走 Font1Atlas 8x14 路径。因此非白名单窗口完全零改动、零图集占用。
++//   2) 在 guest PC 0x800873c8（font1 分支刚写完 sprite 的 x/y/u/v/clut/w/h，即将 j 0x80087604
++//      把 20B packet 挂进 OT）按 sprite 起点 (x,y) + 窗口原点判定白名单；命中才把 12x13
++//      字模写进专用 12px 带，并改写该 sprite 的 u/v(12/13) + w=12 + 步进寄存器 s5=12。
++//   3) 12px 带：font1 图集页 texel v=126..139（cell row 9 = cell 288..319），u = slot*12，
++//      12px 步进 → 每行 21 个槽位。Font1Atlas 池从 cell 320（row 10）+ rows 0..8 开始，
++//      两者**永不相交**，不会互相覆盖。
++//   4) 槽位按帧分配：同一帧内同码复用，跨帧重算（字模每次写入都可自愈场景重传图集）。
++//      一帧内白名单窗口不同汉字 > 21 时，多出的字回退 8px（Fallbacks 计数），不抢已用槽。
++//   5) env：
++//        DQ4_F2MENU12=0        关闭（与基线逐字节一致）
++//        DQ4_F2MENU12=1/未设置  开启（默认开启，候选行为）
++//        DQ4_F2MENU12_WINS=...  只启用指定窗口（S1,S2,S3,S4,S5,S6,S10；"none"=全部不启用）
++//        DQ4_F2TRACE=1          逐字打印 (x,y,code,窗口判定)，供窗口实测
++//        DQ4_F2MENU12_PADX=<n>  白名单窗口额外 x 偏移（默认 0，仅调试）
+ using System;
+ using System.Collections.Generic;
+ 
+ namespace Dq4Pc
+ {
+     public static class F2Menu12
+     {
++        // 12px 带参数：主带 row 9（texel v=126..139，u=slot*12，21 槽）+
++        // 溢出带 row 10（texel v=140..153，u=0/12，2 槽；占用 cell 320..322）。
++        // 21 + 2 = 23 槽，覆盖实测最大同帧白名单字符数 22（教堂服务菜单 6 行 22 字）。
++        public const int BandV = 126;          // texel v（= cell 288 = row 9）
++        public const int SpillV = 140;         // texel v（= cell 320 = row 10 前 3 cell）
++        public const int SlotW = 12;           // 12px 步进
++        public const int MainSlots = 21;       // 256/12 = 21
++        public const int SpillSlots = 2;
++        public const int SlotCapacity = MainSlots + SpillSlots;
+         public const int PageXHalfword = 896;
+-        public static bool On = false;   // 12px 一级菜单：默认关闭（窗口布局按 8px 设计，误用会导致读档列表等超框）；DQ4_F2MENU12=1 可实验开启
+-        public static long Hits, Blits, Evictions;
+-        public static int SlotCount, SlotUsed;
+-        public static bool LastWide;      // 本字符由 12px 槽位服务（供 0x80087350 处 hook 用）
+-
+-        static bool init;
+-        static int[] slotCell;
++
++        public static bool On = true;          // 默认开启；DQ4_F2MENU12=0 回退
++        public static bool Trace;
++        public static long Hits, Blits, Fallbacks, HeadFixes;
++        public static int SlotCount = SlotCapacity, SlotUsed;
++
++        // ---- lookup 待定 ----
++        static bool pendValid;
++        static uint pendCode;
++        static int pendGlyph;
++        static long pendFrame;
++
++        // ---- 每帧槽位 ----
++        static long slotFrame = long.MinValue;
++        static readonly Dictionary<int, int> frameSlot = new Dictionary<int, int>();
++        static bool[] slotUsed = new bool[SlotCapacity];
+         static int nextSlot;
+-        static readonly Dictionary<int, int> cnSlot = new Dictionary<int, int>();
+-        static readonly Dictionary<int, int> slotCode = new Dictionary<int, int>();
+-
+-        static ushort RdWord(Psx p, int hw, int y) { return p.gpu.vram[(y << 10) + hw]; }
+-        static int GetNib(Psx p, int tx, int ty)
+-        {
+-            int hw = PageXHalfword + (tx >> 2);
+-            int sh = (tx & 3) * 4;
+-            return (RdWord(p, hw, ty) >> sh) & 0xF;
+-        }
+-        static void SetNib(Psx p, int tx, int ty, int val)
+-        {
+-            int hw = PageXHalfword + (tx >> 2);
+-            int idx = (ty << 10) + hw;
+-            int sh = (tx & 3) * 4;
+-            int w = p.gpu.vram[idx];
+-            w = (w & ~(0xF << sh)) | ((val & 0xF) << sh);
+-            p.gpu.vram[idx] = (ushort)w;
+-        }
+-
+-        static bool PairFree(Psx p, int cell)
+-        {
+-            for (int c = cell; c < cell + 2; c++)
+-            {
+-                int u = (c & 31) * 8;
+-                int v = (c >> 5) * 14;
+-                for (int y = 0; y < 14; y++)
+-                    for (int x = 0; x < 8; x++)
+-                        if (GetNib(p, u + x, v + y) != 0) return false;
+-            }
+-            return true;
+-        }
+-
+-        static void Init(Psx p)
+-        {
+-            if (init) return;
+-            init = true;
+-            // lazy VRAM（DQ4_DS_LAZYVRAM=1）：vblank 全量影子回读已关闭，先按需拉回图集页。
+-            if (p.gpu.Ds != null) p.gpu.Ds.EnsureVramRect(PageXHalfword, 0, 64, 160);
+-            List<int> cells = new List<int>();
+-            // 图集页第 9/10 行（v=126..153）全空：32 cell/行 -> 16 对/行
+-            for (int c = 288; c + 1 <= 351; c += 2)
+-                if (PairFree(p, c)) cells.Add(c);
+-            // 0..8 行的空白区里找相邻对（少量）
+-            for (int c = 0; c + 1 < 288; c += 2)
+-                if (PairFree(p, c)) cells.Add(c);
+-            SlotCount = cells.Count;
+-            slotCell = new int[SlotCount];
+-            for (int i = 0; i < SlotCount; i++) slotCell[i] = cells[i];
+-            Log.Info("[f2menu12] slots=" + SlotCount + " (16px-wide, 12x13 glyphs)");
++
++        // glyph -> 12x13 预处理点阵（1=亮）
++        static readonly Dictionary<int, byte[]> maskCache = new Dictionary<int, byte[]>();
++        static readonly byte[] emptyMask = new byte[SlotW * 13];
++
++        // ---- 窗口白名单 ----
++        // 判定用两个来源：
++        //   win 原点（由 0x80087318/0x80087344 读的 [0x800E9570]/[0x800E9574]，实测=窗口文字原点）
++        //   sprite 起点 (sx,sy)
++        // 每个窗口给一个矩形（含窗口内容区） + 可选“行起点 x 集合”细化，避免与同位置其它窗口冲突。
++        sealed class Win
++        {
++            public string Id;
++            public int X0, X1, Y0, Y1;      // sprite 起点矩形
++            public int WX, WY;              // 窗口原点精确匹配（-1=不校验）
++            public int MapId;               // 地图 id 精确匹配（-1=不校验；[0x800FF960]）
++            public int CenterX;             // >=0：该窗口顶部“居中行”的内容中心 x（8px 基线居中）；
++                                            // 12px 行按 -(2*字数) 左移保持中心（仅 CenterX>=0 的窗口生效）
++            public int HeadMaxY;            // 居中行判据：sprite y <= HeadMaxY
++            public bool On;
++        }
++
++        static Win[] wins;
++        public static string ActiveWinMask = "";
++
++        static F2Menu12()
++        {
++            Configure();
++        }
++
++        public static void Configure()
++        {
++            string on = Environment.GetEnvironmentVariable("DQ4_F2MENU12");
++            if (on == "0") On = false;
++            Trace = Environment.GetEnvironmentVariable("DQ4_F2TRACE") == "1";
++            ActiveWinMask = Environment.GetEnvironmentVariable("DQ4_F2MENU12_WINS") ?? "";
++            // 窗口白名单（实测见 REPORT.md / out\windows.md）：
++            //   S1 主指令菜单 + S4 冒险之书/标题菜单：共用窗口原点 (16,16)；单列最长 6 字=72px；
++            //      窗内容右界 ~108/124，12px 行右余 ≥20px。
++            //   S2 战斗指令：原点 (8,152)；2 列×2 字；12px 行右沿 80 < 内容右界 100。
++            //   S3 作战子菜单：原点 (56,48)；单列 2 字；12px 行右沿 96 < 内容右界 124。
++            //   S10 教堂服务菜单：原点 (168,40) + 地图 0xEB（教会）；单列最长 4 字=48px，起点 184，
++            //      12px 行右沿 232 < 内容右界 245（右余 13）。地图门控用于排除同原点的道具说明面板。
++            wins = new Win[]
++            {
++                new Win { Id = "S1",  X0 = 24, X1 = 96,  Y0 = 14, Y1 = 72,  WX = 16,  WY = 16,  MapId = -1, CenterX = -1, HeadMaxY = -1 },
++                // S2 战斗指令：顶部“角色名字行”（y=154，ink 160..166）由游戏按 8px 宽度在内容中心 x=55 居中；
++                // 12px 行宽 1.5 倍 → 逐字左移 -(12-8)*字数 = -2*字数 保持中心（实测 2 字名 "莱安"：48→44，中心 59→55）。
++                new Win { Id = "S2",  X0 = 16, X1 = 104, Y0 = 150, Y1 = 222, WX = 8,   WY = 152, MapId = -1, CenterX = 55, HeadMaxY = 165 },
++                new Win { Id = "S3",  X0 = 64, X1 = 126, Y0 = 46, Y1 = 134, WX = 56,  WY = 48,  MapId = -1, CenterX = -1, HeadMaxY = -1 },
++                new Win { Id = "S10", X0 = 180, X1 = 236, Y0 = 40, Y1 = 126, WX = 168, WY = 40,  MapId = 0xEB, CenterX = -1, HeadMaxY = -1 },
++            };
++            foreach (Win w in wins) w.On = false;
++            if (ActiveWinMask == "")
++            {
++                foreach (Win w in wins) w.On = true;   // 默认：S1/S2/S3/S10（S4 与 S1 同窗位）
++            }
++            else
++            {
++                foreach (string part in ActiveWinMask.Split(new char[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
++                {
++                    string id = part.Trim().ToUpperInvariant();
++                    if (id == "NONE") { foreach (Win w in wins) w.On = false; continue; }
++                    if (id == "S4") id = "S1";      // S4 与 S1 共用窗口位，同一开关
++                    SetWin(id, true);
++                }
++            }
++            SlotCount = SlotCapacity;
++        }
++
++        static void SetWin(string id, bool on)
++        {
++            for (int i = 0; i < wins.Length; i++)
++                if (wins[i].Id == id) wins[i].On = on;
++        }
++
++        // ------------------------------------------------------------------
++        // lookup 阶段：记录待定字形；返回 false 让 Font1Atlas 走 8x14 基线路径
++        public static void ClearPending()
++        {
++            pendValid = false;
++        }
++
++        public static bool OnLookup(Psx p, uint code)
++        {
++            if (!On) return false;
++            pendValid = false;
++            int glyph, w, h;
++            if (!FontService.TryResolve(code, out glyph, out w, out h)) return false;
++            pendValid = true;
++            pendCode = code;
++            pendGlyph = glyph;
++            pendFrame = p.frames;
++            return false;   // 始终让 Font1Atlas 先画 8px（非白名单窗口零影响）
++        }
++
++        // ------------------------------------------------------------------
++        static void EnsureFrame(long frame)
++        {
++            if (slotFrame == frame) return;
++            slotFrame = frame;
++            frameSlot.Clear();
++            headShift.Clear();
++            for (int i = 0; i < SlotCapacity; i++) slotUsed[i] = false;
++            nextSlot = 0;
++        }
++
++        // 居中行 x 修正缓存（按帧重置）：sprite y -> dx
++        static readonly Dictionary<int, int> headShift = new Dictionary<int, int>();
++
++        static byte[] MaskFor(int glyph)
++        {
++            byte[] mask;
++            if (maskCache.TryGetValue(glyph, out mask)) return mask;
++            int w, h; byte[] rle;
++            if (!FontService.Db.GetGlyph(glyph, out w, out h, out rle))
++                if (!FontService.Db.GetGlyphByCustom(glyph, out w, out h, out rle)) mask = emptyMask;
++            if (mask == null)
++            {
++                bool[] src = DecodeMap(rle, w, h);
++                if (src == null) mask = emptyMask;
++                else
++                {
++                    mask = new byte[SlotW * 13];
++                    for (int ty = 0; ty < 13; ty++)
++                    {
++                        int sy = (h == 13) ? ty : ty * h / 13;
++                        if (sy >= h) sy = h - 1;
++                        for (int tx = 0; tx < SlotW; tx++)
++                        {
++                            int sx = (w == 12) ? tx : tx * w / 12;
++                            if (sx >= w) sx = w - 1;
++                            if (src[sy * w + sx]) mask[ty * SlotW + tx] = 1;
++                        }
++                    }
++                }
++            }
++            maskCache[glyph] = mask;
++            return mask;
+         }
+ 
+         static bool[] DecodeMap(byte[] rle, int w, int h)
+         {
+@@ -93,85 +212,137 @@
+             }
+             return map;
+         }
+ 
+-        static void Blit12(Psx p, int cell, bool[] mask, int gw, int gh)
+-        {
+-            int u = (cell & 31) * 8;
+-            int v = (cell >> 5) * 14;
++        static ushort RdWord(Psx p, int hw, int y) { return p.gpu.vram[(y << 10) + hw]; }
++        static int GetNib(Psx p, int tx, int ty)
++        {
++            int hw = PageXHalfword + (tx >> 2);
++            int sh = (tx & 3) * 4;
++            return (RdWord(p, hw, ty) >> sh) & 0xF;
++        }
++        static void SetNib(Psx p, int tx, int ty, int val)
++        {
++            int hw = PageXHalfword + (tx >> 2);
++            int idx = (ty << 10) + hw;
++            int sh = (tx & 3) * 4;
++            int w = p.gpu.vram[idx];
++            w = (w & ~(0xF << sh)) | ((val & 0xF) << sh);
++            p.gpu.vram[idx] = (ushort)w;
++        }
++
++        static void SlotUV(int slot, out int u, out int v)
++        {
++            if (slot < MainSlots) { u = slot * SlotW; v = BandV; }
++            else { u = (slot - MainSlots) * SlotW; v = SpillV; }
++        }
++
++        static void BlitSlot(Psx p, int slot, byte[] mask)
++        {
++            int u, v;
++            SlotUV(slot, out u, out v);
+             for (int ty = 0; ty < 14; ty++)
+-                for (int tx = 0; tx < 16; tx++)
+-                    SetNib(p, u + tx, v + ty, 0);   // 清空整个 16px 槽（含下移后空出的第 0 行）
+-            // 垂直对齐：原菜单行高按 8x14 设计，12x13 字模若从 cell 第 0 行画起会比原版高 1px；
+-            // 实测（8x14 vs 12x13 同场景）文字行带 20..30 vs 19..29 → 这里整体下移 1px（ty=1..13）。
++                for (int tx = 0; tx < SlotW; tx++)
++                    SetNib(p, u + tx, v + ty, 0);
++            // 垂直对齐：8x14 行高内 12x13 字模下移 1px（与 8px 版 ink 带逐像素一致，fontmode 实测）
+             for (int ty = 0; ty < 13; ty++)
+-            {
+-                int sy = (gh == 13) ? ty : ty * gh / 13;
+-                for (int tx = 0; tx < 12; tx++)
+-                {
+-                    int sx = (gw == 12) ? tx : tx * gw / 12;
+-                    SetNib(p, u + tx, v + ty + 1, mask[sy * gw + sx] ? 5 : 0);
+-                }
+-            }
+-            // --gpu-ds（AB 桥）：VRAM 权威在 native；把刚写的 16x14 图集槽按 GP0 顺序推回。
++                for (int tx = 0; tx < SlotW; tx++)
++                    if (mask[ty * SlotW + tx] != 0) SetNib(p, u + tx, v + ty + 1, 5);
++            Blits++;
++            // --gpu-ds（AB 桥）：VRAM 权威在 native；把刚写的 12x14 图集区域按 GP0 顺序推回。
+             if (p.gpu.Ds != null)
+-                p.gpu.Ds.PushVramRectOrdered(PageXHalfword + (u >> 2), v, 4, 14);
+-        }
+-
+-        public static bool HandleLookup(Psx p, uint code, int glyph, out uint entryPtr)
+-        {
+-            entryPtr = 0;
+-            if (!On || !FontService.Active) return false;
+-            Init(p);
+-            if (SlotCount == 0) return false;
+-            int w, h; byte[] rle;
+-            if (!FontService.Db.GetGlyph(glyph, out w, out h, out rle))
+-                if (!FontService.Db.GetGlyphByCustom(glyph, out w, out h, out rle)) return false;
+-            bool[] map = DecodeMap(rle, w, h);
+-            if (map == null) return false;
+-
+-            int slot;
+-            if (!cnSlot.TryGetValue((int)code, out slot))
+-            {
+-                if (nextSlot < SlotCount) slot = nextSlot++;
+-                else
+-                {
+-                    slot = (int)(Hits % SlotCount);
+-                    Evictions++;
+-                    int old;
+-                    if (slotCode.TryGetValue(slot, out old)) cnSlot.Remove(old);
+-                }
+-                cnSlot[(int)code] = slot;
+-                slotCode[slot] = (int)code;
+-                if (nextSlot > SlotUsed) SlotUsed = nextSlot;
+-            }
+-            int cell = slotCell[slot];
+-            Blit12(p, cell, map, w, h);
+-            Blits++;
+-
+-            int off = (int)(code & 0x3FFF) * 16;
+-            FontService.WinSetEntry(off, (uint)(cell * 2), code, 12, 13, 0);
+-            entryPtr = FontService.WinBase + (uint)off;
+-            LastWide = true;
+-            Hits++;
+-            return true;
+-        }
+-
+-        public static string DebugState()
+-        {
+-            return "f2menu12 on=" + (On ? 1 : 0) + " slots=" + SlotCount + " used=" + SlotUsed +
+-                   " hits=" + Hits + " blits=" + Blits + " evict=" + Evictions;
+-        }
+-
+-        /// <summary>0x80087350（font1 分支刚把 sprite w=8 写进描述符）：
+-        /// 把本次字符的 sprite 宽改成 12，并让步进寄存器 s5=12（公共代码 0x800876b8 用 s5 推进 x）。</summary>
+-        public static void OnSpriteReady(Psx p)
+-        {
+-            if (!LastWide) return;
+-            LastWide = false;
++                p.gpu.Ds.PushVramRectOrdered(PageXHalfword + (u >> 2), v, 3, 14);
++        }
++
++        // ------------------------------------------------------------------
++        // 0x800873c8：font1 sprite 已填好；按窗口白名单决定是否改 12px
++        public static void OnSpriteCommit(Psx p)
++        {
++            if (!On || !FontService.Active) { pendValid = false; return; }
++            bool valid = pendValid && pendFrame == p.frames;
++            pendValid = false;
++            if (!valid) return;    // 本次字符不是 CN font1 UI 字符（JP/ASCII/光标等）→ 不动
++
+             uint t0 = p.RamRd32(0x800ECCB8u);
+             if (t0 < 0x80000000u || t0 >= 0x80200000u) return;
+-            p.RamWr16(t0 + 16u, 12);       // sprite w = 12
+-            p.cpu.gpr[21] = 12u;           // s5 = 12（推进 x）
++            int sx = p.RamRd16(t0 + 8u);
++            int sy = p.RamRd16(t0 + 10u);
++            int wx = p.RamRd16(0x800E9570u);   // font1 渲染器写入的窗口 x 原点
++            int wy = p.RamRd16(0x800E9574u);   // 窗口 y 原点
++            int mapId = p.RamRd16(0x800FF960u); // 当前地图 id（教会=0xEB / 城镇=0xEF / 战斗=0x6C）
++            Win win;
++            string id;
++            MatchWin(sx, sy, wx, wy, mapId, out win, out id);
++            if (Trace)
++                Log.Info("[f2t] f=" + p.frames + " x=" + sx + " y=" + sy + " wx=" + wx + " wy=" + wy +
++                         " map=" + mapId + " c=" + pendCode.ToString("X4") + " win=" + (id == null ? "-" : id));
++
++            if (win == null) return;
++
++            EnsureFrame(p.frames);
++            // 居中行 x 修正（仅 S2 名字行）：游戏按 8px 字宽把该行居中在 CenterX；
++            // 换 12px 后行宽变 1.5 倍，需要整体左移 (12-8)*n = 4n px 的一半 = 2n px（n=行字数）。
++            // 用 8px 起点反推 n：n = round((CenterX - sx) / 4)；同帧同 y 的后续字符复用同一 dx。
++            int dx = 0;
++            if (win.CenterX >= 0 && sy <= win.HeadMaxY)
++            {
++                if (!headShift.TryGetValue(sy, out dx))
++                {
++                    int n = (int)Math.Round((win.CenterX - sx) / 4.0);
++                    if (n < 1) n = 1;
++                    if (n > 8) n = 8;
++                    dx = -2 * n;
++                    headShift[sy] = dx;
++                }
++            }
++            int slot;
++            if (!frameSlot.TryGetValue((int)pendCode, out slot))
++            {
++                if (nextSlot >= SlotCapacity) { Fallbacks++; return; }
++                slot = nextSlot++;
++                frameSlot[(int)pendCode] = slot;
++                slotUsed[slot] = true;
++                if (nextSlot > SlotUsed) SlotUsed = nextSlot;
++            }
++            BlitSlot(p, slot, MaskFor(pendGlyph));
++
++            int u, v;
++            SlotUV(slot, out u, out v);
++            if (dx != 0) p.RamWr16(t0 + 8u, (ushort)Math.Max(0, sx + dx));   // 居中行整体左移
++            p.RamWr8(t0 + 12u, (byte)u);          // sprite u
++            p.RamWr8(t0 + 13u, (byte)v);          // sprite v
++            p.RamWr16(t0 + 16u, (ushort)SlotW);   // sprite w = 12
++            p.cpu.gpr[21] = (uint)SlotW;          // s5 = 12（0x800876b8 用它推进 x）
++            if (dx != 0) HeadFixes++;
++            Hits++;
++        }
++
++        static void MatchWin(int sx, int sy, int wx, int wy, int mapId, out Win found, out string id)
++        {
++            for (int i = 0; i < wins.Length; i++)
++            {
++                Win w = wins[i];
++                if (!w.On) continue;
++                if (w.WX >= 0 && (wx != w.WX || wy != w.WY)) continue;
++                if (w.MapId >= 0 && mapId != w.MapId) continue;
++                if (sx >= w.X0 && sx <= w.X1 && sy >= w.Y0 && sy <= w.Y1) { found = w; id = w.Id; return; }
++            }
++            found = null; id = null;
++        }
++
++        public static string WinMask()
++        {
++            string s = "";
++            for (int i = 0; i < wins.Length; i++)
++                if (wins[i].On) s += (s.Length == 0 ? "" : ",") + wins[i].Id;
++            return s.Length == 0 ? "none" : s;
++        }
++
++        public static string DebugState()
++        {
++            return "f2menu12 on=" + (On ? 1 : 0) + " wins=" + WinMask() +
++                   " band=" + BandV + " slots=" + SlotCapacity + " used=" + SlotUsed +
++                   " hits=" + Hits + " blits=" + Blits + " fallback=" + Fallbacks +
++                   " headfix=" + HeadFixes;
+         }
+     }
+-}
++}
+--- a/font1atlas.cs
++++ b/font1atlas.cs
+@@ -146,9 +146,12 @@
+             List<int> cellList = new List<int>();
+             // 先取图集页底部的两整行（texel v=126..153，cell 288..351）：
+             // JP 原版字模页只上传 v=0..125，这两行是端口自用带（见文首说明）。
+             // 载入 CN 存档时这里可能残留旧 CN 字模（非 0）→ 当作可回收（ReclaimRows）。
+-            for (int cell = 288; cell <= 351; cell++)
++            // [font2partial] row 9（texel v=126..139，cell 288..319）+ row 10 前 3 个 cell（320..322，
++            // 供 F2Menu12 的 12px 主带 21 槽 + 溢出带 2 槽）专供 F2Menu12；font1 池从 cell 323 开始，
++            // 两者永不重叠（12px 带见 f2menu12.cs / REPORT.md）。
++            for (int cell = 323; cell <= 351; cell++)
+             {
+                 if (ReclaimRows || CellFree(p, cell)) cellList.Add(cell);
+             }
+             // 再收集 0..8 行里的空白 cell（约 20 个）
+--- a/font_service.cs
++++ b/font_service.cs
+@@ -108,14 +108,10 @@
+             }
+             ParseTestMap();
+             Active = true;
+             {
+-                string f2 = Environment.GetEnvironmentVariable("DQ4_F2MENU12");
+-                if (!string.IsNullOrEmpty(f2))
+-                {
+-                    if (f2 == "0") F2Menu12.On = false;
+-                    else if (f2 == "1") F2Menu12.On = true;
+-                }
++                F2Menu12.Configure();   // font2partial: env 开关/窗口子集/trace
++
+                 string fa = Environment.GetEnvironmentVariable("DQ4_FONT1ATLAS");
+                 if (!string.IsNullOrEmpty(fa) && fa == "0") Font1Atlas.On = false;
+                 string c2 = Environment.GetEnvironmentVariable("DQ4_FONT_CELL2");
+                 if (!string.IsNullOrEmpty(c2) && c2 == "0") Cell2 = false;
+@@ -173,9 +169,9 @@
+         }
+ 
+         // ------------------------------------------------------------------
+         // 中文码解析：返回 glyph 索引；w/h 为字模尺寸
+-        static bool TryResolve(uint code, out int glyphIndex, out int w, out int h)
++        public static bool TryResolve(uint code, out int glyphIndex, out int w, out int h)
+         {
+             glyphIndex = -1; w = 12; h = 13;
+             int gbk = -1;
+             if (testMap != null)
+@@ -214,21 +210,14 @@
+             uint fontid = p.cpu.gpr[4];
+             uint code = p.cpu.gpr[5];
+             uint ra = p.cpu.gpr[31];
+             int glyph, w, h;
++            // font2partial：每个 font1/font2 查字先清“待定 12px 字形”，只在 UI 渲染器调用点重新登记。
++            if (F2Menu12.On) F2Menu12.ClearPending();
+             if (fontid == 1 && F2Menu12.On && ra == 0x800872BCu)
+             {
+-                int wg, ww, wh;
+-                if (TryResolve(code, out wg, out ww, out wh))
+-                {
+-                    uint weptr;
+-                    if (F2Menu12.HandleLookup(p, code, wg, out weptr))
+-                    {
+-                        p.cpu.gpr[2] = weptr;
+-                        p.cpu.pc = p.cpu.gpr[31];
+-                        return true;
+-                    }
+-                }
++                // 只登记待定字形；本字符先恒走 Font1Atlas 8x14（12px 决策推迟到 0x800873c8）
++                F2Menu12.OnLookup(p, code);
+             }
+             if (fontid == 1 && Font1Atlas.On && IsFont1CallSite(ra))
+             {
+                 int ag, aw, ah;
+--- a/gpu_hw.cs
++++ b/gpu_hw.cs
+@@ -2157,11 +2157,12 @@
+                 fontPageHashValid = false;
+             }
+             if (F2Menu12.On && F2Menu12.Blits != f2m12SyncedBlits)
+             {
+-                // F2Menu12 的 16px 槽位始终落在图集页空闲带 v=126..153（cell 288..351）
++                // F2Menu12 的 12px 槽位带：主带 texel v=126..139（row 9）+ 溢出带 v=140..153 前 24px
+                 f2m12SyncedBlits = F2Menu12.Blits;
+-                UploadRect(896, 126, 64, 28);
++                UploadRect(896, 126, 64, 14);
++                UploadRect(896, 140, 8, 14);
+                 fontPageHashValid = false;
+             }
+         }
+ 
+--- a/interp.cs
++++ b/interp.cs
+@@ -40,10 +40,12 @@
+                 // 看不到精确入口）。命中一次即可判定 BIOS 引导完成（供快速启动日志/快照守卫用）。
+                 if (!p.gameCodeSeen && pc == Psx.GameEntry) p.NoteGameEntry(pc);
+                 if (_hooks && FontService.Active)
+                 {
+-                    // 实验：一级菜单 12x13 —— font1 分支 sprite 宽/步进 8→12（仅作用于刚由 F2Menu12 服务的字符）
+-                    if (pc == 0x80087350u && F2Menu12.On) F2Menu12.OnSpriteReady(p);
++                    // font2partial：font1 分支 sprite 已写满 u/v/clut/w/h（0x800873c8 j 的延迟槽
++                    // 0x800873cc 才写 v，所以必须等到落点 0x80087604）→ 按 sprite 起点 (x,y) 白名单
++                    // 决定是否把该字符改成 12px（改 u/v/w + 步进 s5）。
++                    if (pc == 0x80087604u && F2Menu12.On) F2Menu12.OnSpriteCommit(p);
+                     // 宽窗(font2)一字一单元：U/V 公式里的 slot 计数器翻倍（见 font_service.cs）
+                     if (pc == 0x8002D724u) FontService.OnMsgCellU(p);
+                     else if (pc == 0x8002D768u) FontService.OnMsgCellV(p);
+                     // battlefix：字形上传包入口(0x8002D7DC)把同一份解码数据镜像进 VRAM，

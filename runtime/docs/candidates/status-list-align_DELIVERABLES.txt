@@ -1,0 +1,71 @@
+status-list-align DELIVERABLES (2026-12-08)
+==========================================
+
+唯一写入范围：D:\dq4-kit\dq4-port\pcport\build\tmp\status-list-align\
+
+一句话：强度页左列表成员名行 + 全员行左对齐到标题「强度」ink 起点 x=28（1x）；
+▶/数字列/等级/HP/MP/右侧详情/HUD/战斗栏/JP 全部不动。
+
+A. 候选包（自包含，可直接运行）
+--------------------------------
+目录 : bin\cand\
+exe  : bin\cand\dq4pc.exe
+sha256: 31A3481770925EEA088670EB8236C17ACDBC89DA264205A9E3050BC35610C029
+size  : 166,140,006 B（SC 单文件 .NET 8 PublishReadyToRun）
+配套 : data\（fontdb/cntext/nameinput，与基座逐字节同）、gpu_ds.dll、spu_ds.dll、
+       System.Text.Encoding.CodePages.dll、uitranslate.bin、play_cn*.cmd、_dq4env.cmd、
+       save\states\boot_game_cn.bin（启动快照）、README.txt、SHA256SUMS.txt、
+       docs\（REPORT.md / STATUS.md / DELIVERABLES.txt / patch\status_list_align_vs_819DC04E.patch）、
+       evidence\（1x/4x 前后对照图 + A/B 汇总 + ink0 专项 + selftest）、
+       rollback\（dq4pc_819DC04E.exe + README.md）
+
+运行（CN）：
+  dq4pc.exe --bios <Scph1001.bin> --image <DQ4_JP.img> --memcard <mcr> \
+            --cntext data\cntext\cntext_inject.bin --cn \
+            --fontdb data\fontdb\fontdb_font2.bin --gpu-hw --window
+（或直接 play_cn.cmd；其它参数与 final-lite-merge 包一致）
+
+B. 源码/补丁/构建
+----------------
+源    : build\src\（819DC04E 基座 63 个 .cs 全量，仅 src\namecenter.cs 改动）
+patch : patch\status_list_align_vs_819DC04E.patch（unified diff，仅 namecenter.cs）
+构建  : powershell -NoProfile -File tools\build_exe.ps1 -R2R
+        （私有 .NET 8.0.428 SDK 只读引用 build\tmp\textfix-records\dotnet）
+组包  : powershell -NoProfile -File tools\assemble_final.ps1
+
+C. 报告/证据
+------------
+REPORT.md                      最终报告（实测坐标/实现/验证矩阵/复现/回退/限制）
+STATUS.md                      给 lead/QA 的共享摘要
+shots\ev_stat_n2_1x.png        1x 前后对照（2 字名，base 左 / cand 右）
+shots\ev_stat_n3_1x.png        1x 前后对照（3 字名）
+shots\ev_stat_n4_1x.png        1x 前后对照（4 字名）
+shots\ev_stat_2p_1x.png        1x 前后对照（2 人：2 字+3 字+全员）
+shots\ev_native_vs_cand_n2_1x.png  native 左对齐(24) vs 候选(28)
+shots\ev_stat_*_4x.png         4x DuckStation 前后对照（3 张）
+work\ab\ab_summary.json        18 场景 1x 逐帧 pixel diff
+work\ab_fallback\              回退 env 等价性（0 差）
+work\ab_native\                native 等价性（0 差）
+work\shots4x\                  4x 原始帧（base/cand × 3 场景）
+work\sweep\                    26 存档误命中扫描
+work\selftest\                 包自检（1x/4x 启动、quickstate FAILS=0）
+work\runs\                     逐次 trace 与截图（含 ink0=1「日安」专项）
+tools\                         run_ab / compare_ab / measure_align / measure_rows /
+                               capture_4x / sweep_check / package_selftest /
+                               build_exe / assemble_final / state_patch / glyph_ink /
+                               names_dump / make_patch / compose_evidence
+
+D. 回退
+-------
+1) 运行期：set DQ4_NAMELISTALIGN=0  → 只关本项（与 819DC04E 逐像素 0 差，已实测）
+   全部关：set DQ4_NAMECENTER=0
+2) 整包：换回 bin\cand\rollback\dq4pc_819DC04E.exe
+   sha256 819DC04E99376BD528A0BF9C8505B53AEF91725B7641B4409F5548059A0AB8E2
+3) 源码：git apply -R patch\status_list_align_vs_819DC04E.patch
+
+E. 边界/限制
+------------
+- 未改 live D:\DQ4_PC_CN（结束时 dq4pc.exe 仍 819DC04E、侧车 011B6B49，时间戳未变）、
+  未改 pcport\src / pcport\build\dq4pc.exe / 镜像 / BIOS / 字库 / 译文 / 侧车 / 其它 agent 目录。
+- 只改 CN 运行模式；JP 模式保持基座行为（0 像素差）。3/4 人窗口门控按公式纳入但无存档未实测。
+- 未做真人窗口试玩；headless 逐帧 + 1x/4x 截图为验收依据。

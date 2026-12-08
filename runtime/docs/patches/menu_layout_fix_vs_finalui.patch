@@ -1,0 +1,207 @@
+--- a/src/f2menu12.cs
++++ b/src/f2menu12.cs
+@@ -14,9 +14,16 @@
+ //   5) env：
+ //        DQ4_F2MENU12=0        关闭（与基线逐字节一致）
+ //        DQ4_F2MENU12=1/未设置  开启（默认开启，候选行为）
+-//        DQ4_F2MENU12_WINS=...  只启用指定窗口（S1,S2,S3,S4,S5,S6,S10；"none"=全部不启用）
++//        DQ4_F2MENU12_WINS=...  只启用指定窗口（S1,S2,S3,S4,S10；"none"=全部不启用）
++//                               误命中兜底：DQ4_F2MENU12_WINS=S1,S3,S10（战斗/道具/速度提示窗回 8px）
+ //        DQ4_F2TRACE=1          逐字打印 (x,y,code,窗口判定)，供窗口实测
++//        DQ4_F2TRACE2=1         逐字打印窗口身份取证（描述符指针/字段/d0/宽高/调用点）
+ //        DQ4_F2MENU12_PADX=<n>  白名单窗口额外 x 偏移（默认 0，仅调试）
++//
++//   6) menu-layout-fix 修复（2026-12-07）：S2 原“坐标白名单”会误命中同原点 (8,152) 的
++//      战斗道具/装备/咒文列表+说明窗、早期单人战斗主指令窗、消息速度提示窗。现 S2 判定追加
++//      窗口描述符身份门控（d0 高位/窗宽/窗高/地图）+ 内容门控（行首 x<24 整帧拒绝）+
++//      名字行居中仅对 x>=40 生效。S1/S3/S10 判定与 12px 输出保持原样。
+ using System;
+ using System.Collections.Generic;
+ 
+@@ -37,6 +44,7 @@
+ 
+         public static bool On = true;          // 默认开启；DQ4_F2MENU12=0 回退
+         public static bool Trace;
++        public static bool Trace2;              // DQ4_F2TRACE2=1：窗口身份取证（desc 指针/宽高/调用点）
+         public static long Hits, Blits, Fallbacks, HeadFixes;
+         public static int SlotCount = SlotCapacity, SlotUsed;
+ 
+@@ -51,6 +59,7 @@
+         static readonly Dictionary<int, int> frameSlot = new Dictionary<int, int>();
+         static bool[] slotUsed = new bool[SlotCapacity];
+         static int nextSlot;
++        static bool frameReject;              // 本帧该窗被内容门控拒绝（如速度提示窗的整行全角空格缩进）
+ 
+         // glyph -> 12x13 预处理点阵（1=亮）
+         static readonly Dictionary<int, byte[]> maskCache = new Dictionary<int, byte[]>();
+@@ -70,6 +79,16 @@
+             public int CenterX;             // >=0：该窗口顶部“居中行”的内容中心 x（8px 基线居中）；
+                                             // 12px 行按 -(2*字数) 左移保持中心（仅 CenterX>=0 的窗口生效）
+             public int HeadMaxY;            // 居中行判据：sprite y <= HeadMaxY
++            public int HeadMinX;            // 居中行判据：sprite x >= HeadMinX（-1=不校验；用于区分
++                                            //   “顶行是居中名字”与“顶行是左对齐命令”的两种战斗指令版式）
++            // ---- 窗口身份（来自 0x80087318 处渲染器读的 [0x800E9568] 窗口描述符及其字段）----
++            // 坐标命中并不足以区分窗口：战斗里的道具/装备/咒文列表窗与指令窗同一原点 (8,152)。
++            public int D0Hi;                // 描述符 +0x00 dword 的高 16 位（-1=不校验）
++            public int WMin, WMax;          // 描述符 +0x1c/0x1d 窗口宽 [0x800E9584]（-1=不校验）
++            public int HMin, HMax;          // 描述符 +0x22 窗口高 [0x800E9588]（HMin<0=不校验）
++            // 内容门控：同一窗槽/同宽高的“消息速度提示窗”内容每行以全角空格起（sprite x=16），
++            // 战斗指令窗每行首字 x>=24。命中本窗且本帧出现 x<RejectLowX 的字符 → 整帧该窗不切 12px。
++            public int RejectLowX;          // -1=关闭
+             public bool On;
+         }
+ 
+@@ -86,6 +105,7 @@
+             string on = Environment.GetEnvironmentVariable("DQ4_F2MENU12");
+             if (on == "0") On = false;
+             Trace = Environment.GetEnvironmentVariable("DQ4_F2TRACE") == "1";
++            Trace2 = Environment.GetEnvironmentVariable("DQ4_F2TRACE2") == "1";
+             ActiveWinMask = Environment.GetEnvironmentVariable("DQ4_F2MENU12_WINS") ?? "";
+             // 窗口白名单（实测见 REPORT.md / out\windows.md）：
+             //   S1 主指令菜单 + S4 冒险之书/标题菜单：共用窗口原点 (16,16)；单列最长 6 字=72px；
+@@ -96,17 +116,28 @@
+             //      12px 行右沿 232 < 内容右界 245（右余 13）。地图门控用于排除同原点的道具说明面板。
+             wins = new Win[]
+             {
+-                new Win { Id = "S1",  X0 = 24, X1 = 96,  Y0 = 14, Y1 = 72,  WX = 16,  WY = 16,  MapId = -1, CenterX = -1, HeadMaxY = -1 },
+-                // S2 战斗指令：顶部“角色名字行”（y=154，ink 160..166）由游戏按 8px 宽度在内容中心 x=55 居中；
+-                // 12px 行宽 1.5 倍 → 逐字左移 -(12-8)*字数 = -2*字数 保持中心（实测 2 字名 "莱安"：48→44，中心 59→55）。
+-                new Win { Id = "S2",  X0 = 16, X1 = 104, Y0 = 150, Y1 = 222, WX = 8,   WY = 152, MapId = -1, CenterX = 55, HeadMaxY = 165 },
+-                new Win { Id = "S3",  X0 = 64, X1 = 126, Y0 = 46, Y1 = 134, WX = 56,  WY = 48,  MapId = -1, CenterX = -1, HeadMaxY = -1 },
+-                new Win { Id = "S10", X0 = 180, X1 = 236, Y0 = 40, Y1 = 126, WX = 168, WY = 40,  MapId = 0xEB, CenterX = -1, HeadMaxY = -1 },
++                new Win { Id = "S1",  X0 = 24, X1 = 96,  Y0 = 14, Y1 = 72,  WX = 16,  WY = 16,  MapId = -1, CenterX = -1, HeadMaxY = -1, HeadMinX = -1, D0Hi = -1, WMin = -1, WMax = -1, HMin = -1, HMax = -1, RejectLowX = -1 },
++                // S2 战斗指令：原点 (8,152)。只按坐标会误命中同一原点的三个窗口（menu-layout-audit）：
++                //   1) 战斗道具/装备/咒文列表 + 说明窗（描述符 d0 高位=0x0002、窗口宽 198~200）
++                //   2) 早期单人战斗主指令窗（宽 64、无名字行；被 headfix 左移 16px → 战斗压边框/光标压字）
++                //   3) 消息速度提示窗（宽 58~64，行首是全角空格；被切 12px → 消息左移、速度/变更右移）
++                //   判定用 0x80087318 渲染器已读入的窗口描述符（[0x800E9568] 及其 +0x20/+0x22、
++                //   [0x800E9584]/[0x800E9588] 副本）：
++                //     d0 高位 0x0001 + 窗宽 88..120 + 窗高 70..72 + 战斗地图 0x6C
++                //   → 只放行多人战斗的完整指令窗（本机实测 96×72；ui-1636-diag 实测 94×70，用区间兼容）。
++                //   另加内容门控 RejectLowX：本帧该窗出现 sprite x<24（速度提示窗行首全角空格 x=16）→
++                //   整帧不切；名字行居中修正仅对“顶行 y=154 且 x>=40”（居中名）生效（命令列 x=24/64 不动）。
++                new Win { Id = "S2",  X0 = 16, X1 = 104, Y0 = 150, Y1 = 222, WX = 8,   WY = 152, MapId = 0x6C, CenterX = 55, HeadMaxY = 165, HeadMinX = 40, D0Hi = 0x0001, WMin = 88, WMax = 120, HMin = 70, HMax = 72, RejectLowX = 24 },
++                new Win { Id = "S3",  X0 = 64, X1 = 126, Y0 = 46, Y1 = 134, WX = 56,  WY = 48,  MapId = -1, CenterX = -1, HeadMaxY = -1, HeadMinX = -1, D0Hi = -1, WMin = -1, WMax = -1, HMin = -1, HMax = -1, RejectLowX = -1 },
++                new Win { Id = "S10", X0 = 180, X1 = 236, Y0 = 40, Y1 = 126, WX = 168, WY = 40,  MapId = 0xEB, CenterX = -1, HeadMaxY = -1, HeadMinX = -1, D0Hi = -1, WMin = -1, WMax = -1, HMin = -1, HMax = -1, RejectLowX = -1 },
+             };
+             foreach (Win w in wins) w.On = false;
+             if (ActiveWinMask == "")
+             {
+-                foreach (Win w in wins) w.On = true;   // 默认：S1/S2/S3/S10（S4 与 S1 同窗位）
++                // 默认：S1/S2/S3/S10（S4 与 S1 同窗位）。S2 默认开启但带几何+内容双重门控
++                //   （见上）；若某机型/场景仍见误命中，可 fallback：DQ4_F2MENU12_WINS=S1,S3,S10
++                //   （battle/item/speed 三窗与关闭 S2 逐像素 0 差，status 不变），或 DQ4_F2MENU12=0 全关。
++                foreach (Win w in wins) w.On = true;
+             }
+             else
+             {
+@@ -152,6 +183,7 @@
+         {
+             if (slotFrame == frame) return;
+             slotFrame = frame;
++            frameReject = false;
+             frameSlot.Clear();
+             headShift.Clear();
+             for (int i = 0; i < SlotCapacity; i++) slotUsed[i] = false;
+@@ -271,19 +303,29 @@
+             int mapId = p.RamRd16(0x800FF960u); // 当前地图 id（教会=0xEB / 城镇=0xEF / 战斗=0x6C）
+             Win win;
+             string id;
+-            MatchWin(sx, sy, wx, wy, mapId, out win, out id);
++            MatchWin(p, sx, sy, wx, wy, mapId, out win, out id);
++            // 内容门控（RejectLowX）：命中窗里出现 x<RejectLowX 的字符 → 该窗本帧整帧不切换。
++            bool rejected = false;
++            if (win != null && win.RejectLowX >= 0)
++            {
++                EnsureFrame(p.frames);
++                if (sx < win.RejectLowX) frameReject = true;
++                rejected = frameReject;
++            }
+             if (Trace)
+                 Log.Info("[f2t] f=" + p.frames + " x=" + sx + " y=" + sy + " wx=" + wx + " wy=" + wy +
+-                         " map=" + mapId + " c=" + pendCode.ToString("X4") + " win=" + (id == null ? "-" : id));
+-
+-            if (win == null) return;
++                         " map=" + mapId + " c=" + pendCode.ToString("X4") + " win=" + (id == null ? "-" : id) +
++                         (rejected ? " (content-reject)" : ""));
++            if (Trace2) LogIdentity(p, sx, sy, wx, wy, mapId, id);
++
++            if (win == null || rejected) return;
+ 
+             EnsureFrame(p.frames);
+             // 居中行 x 修正（仅 S2 名字行）：游戏按 8px 字宽把该行居中在 CenterX；
+             // 换 12px 后行宽变 1.5 倍，需要整体左移 (12-8)*n = 4n px 的一半 = 2n px（n=行字数）。
+             // 用 8px 起点反推 n：n = round((CenterX - sx) / 4)；同帧同 y 的后续字符复用同一 dx。
+             int dx = 0;
+-            if (win.CenterX >= 0 && sy <= win.HeadMaxY)
++            if (win.CenterX >= 0 && sy <= win.HeadMaxY && (win.HeadMinX < 0 || sx >= win.HeadMinX))
+             {
+                 if (!headShift.TryGetValue(sy, out dx))
+                 {
+@@ -316,14 +358,64 @@
+             Hits++;
+         }
+ 
+-        static void MatchWin(int sx, int sy, int wx, int wy, int mapId, out Win found, out string id)
+-        {
++        // ---- 取证（DQ4_F2TRACE2=1）：窗口身份/调用点/内容 ----
++        static void LogIdentity(Psx p, int sx, int sy, int wx, int wy, int mapId, string id)
++        {
++            uint sp = p.cpu.gpr[29];
++            uint ra = p.RamRd32(sp + 52u);
++            int ww = p.RamRd16(0x800E9584u);
++            int wh = p.RamRd16(0x800E9588u);
++            int fx = p.RamRd16(0x800E9538u);
++            int fy = p.RamRd16(0x800E953Cu);
++            uint desc = p.RamRd32(0x800E9568u);
++            uint ctx = p.RamRd32(0x800E95C8u);
++            int flag = p.RamRd16(0x800ECC9Cu);
++            int cx = p.RamRd16(0x800FFA3Cu);
++            int cy = p.RamRd16(0x800FFA40u);
++            int gh = p.RamRd16(0x800E95B0u);
++            string d = "desc=--------";
++            if (desc >= 0x80000000u && desc < 0x80200000u)
++            {
++                d = "d0=" + p.RamRd32(desc).ToString("X8") +
++                    " d4=" + p.RamRd32(desc + 4u).ToString("X8") +
++                    " d8=" + p.RamRd32(desc + 8u).ToString("X8") +
++                    " dC=" + p.RamRd32(desc + 12u).ToString("X8") +
++                    " d10=" + p.RamRd32(desc + 16u).ToString("X8") +
++                    " d16=" + p.RamRd16(desc + 22u) +
++                    " d18=" + p.RamRd16(desc + 24u) +
++                    " d1a=" + p.RamRd16(desc + 26u) +
++                    " d1c=" + p.RamRd16(desc + 28u) +
++                    " d1e=" + p.RamRd16(desc + 30u) +
++                    " d20=" + p.RamRd16(desc + 32u) +
++                    " d22=" + p.RamRd16(desc + 34u) +
++                    " d3c=" + p.RamRd16(desc + 60u);
++            }
++            Log.Info("[f2x] f=" + p.frames + " x=" + sx + " y=" + sy + " wx=" + wx + " wy=" + wy +
++                     " w=" + ww + " h=" + wh + " fx=" + fx + " fy=" + fy + " map=" + mapId +
++                     " c=" + pendCode.ToString("X4") + " win=" + (id == null ? "-" : id) +
++                     " ra=" + ra.ToString("X8") + " desc=" + desc.ToString("X8") +
++                     " ctx=" + ctx.ToString("X8") + " flag=" + flag +
++                     " cx=" + cx + " cy=" + cy + " gh=" + gh + " " + d);
++        }
++
++        static void MatchWin(Psx p, int sx, int sy, int wx, int wy, int mapId, out Win found, out string id)
++        {
++            // 窗口身份字段（只在需要时读）：[0x800E9568] = 当前窗口描述符（战斗内是固定槽数组，
++            // stride 0xC8；指令窗/敌列表/道具列表各占一槽），[0x800E9584]/[0x800E9588] = 该窗宽/高。
++            uint desc = p.RamRd32(0x800E9568u);
++            bool descOk = desc >= 0x80000000u && desc < 0x80200000u;
++            int d0hi = descOk ? (int)((p.RamRd32(desc) >> 16) & 0xFFFFu) : -2;
++            int ww = p.RamRd16(0x800E9584u);
++            int wh = p.RamRd16(0x800E9588u);
+             for (int i = 0; i < wins.Length; i++)
+             {
+                 Win w = wins[i];
+                 if (!w.On) continue;
+                 if (w.WX >= 0 && (wx != w.WX || wy != w.WY)) continue;
+                 if (w.MapId >= 0 && mapId != w.MapId) continue;
++                if (w.D0Hi >= 0 && d0hi != w.D0Hi) continue;
++                if (w.WMin >= 0 && (ww < w.WMin || ww > w.WMax)) continue;
++                if (w.HMin >= 0 && (wh < w.HMin || wh > w.HMax)) continue;
+                 if (sx >= w.X0 && sx <= w.X1 && sy >= w.Y0 && sy <= w.Y1) { found = w; id = w.Id; return; }
+             }
+             found = null; id = null;

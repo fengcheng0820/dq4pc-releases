@@ -1,0 +1,109 @@
+{
+ "tag": "textfix-merge-20261207",
+ "candidate": {
+  "exe": {
+   "name": "dq4pc.exe",
+   "sha256": "5e7305820ac7dcadac13cf20268a9321236c6e34eaffc54fdfc9bbc4245c2be3",
+   "size": 166008934
+  },
+  "uitranslate.bin": {
+   "sha256": "28d552999c4b6e2234f27d90b576563a4aabac48a583dd3665610b7cf338838c",
+   "size": 446
+  },
+  "cntext_sidecar": {
+   "sha256": "468aeafb4ec0049cbeed37810b05d131c4e796e90c97f74cd187425424bfc089",
+   "size": 1485766
+  },
+  "fontdb_font2": {
+   "sha256": "239519c2543bcc790a09b43faa6b4d722aa76bb9b5f1d70e9be5a65af41fea32"
+  },
+  "font1_8x14": {
+   "sha256": "512247115359b248c7db2df195ad8d1f79df360a4cec8e5f21aae692e85ac1ee"
+  }
+ },
+ "baseline": {
+  "exe_sha256": "6F1330C036899841B5CAF6063061B038D22AC94A49D8F0E2D5D537F2A5059950",
+  "sidecar_sha256": "94876D873E0FF2ED60C440FA96A3EC679462D3DE11B7934E60FB36487E1FEF11",
+  "uit_sha256": "7E22C1CBF5459D89DE9EB1FC74A98FF354F0F0E40220AABF8D25F8FDCDE087D8"
+ },
+ "gates": {
+  "exe_build_audit": {
+   "verdict": "PASS",
+   "detail": "control rebuild == 6F1330C0; merged = 5E730582...; source diff only interp.cs+settings.cs; glyph payload 8 B matches delivered PATCH_MANIFEST; records IL constant present",
+   "file": "work/audit_exe.txt"
+  },
+  "data_sidecar_audit": {
+   "verdict": "PASS",
+   "detail": "v160 + speed rec234/rec578 (cand A) + records units #17/#21; 17,981 recs; size unchanged 1,485,766 B; diff vs v161 = 6 B (units), diff vs v160 = 22 B (16 speed + 6 units); rec233 是 unchanged; rec234 3 lines 更改/消息/速度",
+   "file": "work/cntext_inject_merged.bin.audit.txt"
+  },
+  "data_uit_fontdb_audit": {
+   "verdict": "PASS",
+   "detail": "uitranslate 18 entries (446 B); fontdb_font2 3 B / font1_8x14 2 B vs shipped, decode == panel U+6E38 fix (dot shifted 1 row up)",
+   "file": "work/verify_source.txt"
+  },
+  "cn_5scenes_x4tiers": {
+   "verdict": "PASS",
+   "detail": "5 scenes x {DS1x,DS4x,DS8x,soft1x}: all runs exit=0 RESULT PASS 5/5, end frames exact, cn_glyphs_used=1860; PNG cand vs base 97/97 x4 = 388/388 identical; PNG cand vs frozen M2+M3 baseline 97/97 where manifest exists",
+   "checks": 27,
+   "raw_fail_only_expected_textstats": [
+    "cn_textstats_cand_vs_base"
+   ],
+   "png_total_identical": 388,
+   "file": "qa/work/cn/cn_summary.json + qa/logs/qa_cn.out"
+  },
+  "cn_textstats_expected_diffs": {
+   "verdict": "PASS",
+   "detail": "20/120 log-field diffs, all exactly the intended uitranslate 18th entry (entries 17->18; battle patches/fastscans 7->8); cntext/cnfont/font1atlas counters identical",
+   "file": "qa/logs/cn_textstats_expected.out"
+  },
+  "targeted_44checks": {
+   "verdict": "PASS",
+   "detail": "JP title 7/7 PNG identical + end frames equal; speed window 1x/4x pixel diffs exactly text bbox (f700 215/3440 px, f740+f860 590/9440 px) + uit patch 快/慢 + text-window exact 更改/消息/速度/消息速度/是; senreki 1x/4x title 评价未定 + units 小时/次 exact CN bytes, matches records deliverable evidence PNG, JP 0 px; panel page4 游 exactly 2 px (1x) / 32 px (4x) moved 1 row up, matches glyph deliverable panel shots; panel-selftest PASS=172 FAIL=0; synth A95FFED6.. frames=8502 both; quickstate FAILS=0 + dual cards unchanged",
+   "checks": 44,
+   "passed": 44,
+   "failed": 0,
+   "file": "qa/logs/run_targeted.out + qa/work/targeted/targeted_summary.json"
+  },
+  "title_esc_dualcard_62": {
+   "verdict": "PASS",
+   "detail": "T1 keyboard ESC->title, T1p pad cancel, T1d dual-card both reattached+hashes unchanged, T1c cancel ladder, T2 reopen, T4 fail-open, T5 boot fallback; title frames byte-equal baseline",
+   "checks": 62,
+   "failed": 0,
+   "file": "qa/logs/gate_title.out"
+  },
+  "nameflow_20": {
+   "verdict": "PASS",
+   "detail": "typed EN/JP, empty default M/F, prefilled M/F, mode-8 fail-safe",
+   "file": "qa/logs/nameflow.out"
+  },
+  "name8_25": {
+   "verdict": "PASS",
+   "detail": "hero 4-char base-vs-cand zero regression, mode-8 8-slot town flow, 7-char refusal",
+   "file": "qa/logs/name8.out"
+  },
+  "f5f9_window_dualcard": {
+   "verdict": "PASS",
+   "detail": "real window F5/F9 with --memcard+--memcard2: saves=3 loads=2 audio state-load flush=1; audiofix deviceIdle=0ms stateLoads=1",
+   "file": "qa/logs/f5f9_merge.json + qa/logs/f5f9.out"
+  },
+  "rollback_7": {
+   "verdict": "PASS",
+   "detail": "rollback assets == shipped 6F1330C0/v160/base fontdb; rollback package reproduces base senreki (价价定定/0时间/0回), base speed window (Japanese), old 游 glyph",
+   "checks": 7,
+   "file": "qa/work/rollback/rollback_summary.json"
+  },
+  "live_D_untouched": {
+   "verdict": "PASS",
+   "detail": "live D dq4pc.exe sha256 == 6F1330C0 (unchanged; only read as input)"
+  },
+  "wide_untouched": {
+   "verdict": "PASS",
+   "detail": "source diff merged-vs-control = only interp.cs + settings.cs; no ws.cs/gpu.cs/launcher changes; wide not packaged, not tested"
+  }
+ },
+ "passed": 13,
+ "failed": 0,
+ "failed_gates": [],
+ "verdict": "PASS"
+}
