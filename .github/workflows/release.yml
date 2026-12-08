@@ -48,15 +48,17 @@ jobs:
           INPUT_NOTES: ${{ inputs.notes }}
           NOTES_OUT: ${{ runner.temp }}/release-notes.md
         run: |
-          $arguments = @()
-          if ($env:INPUT_VERSION) { $arguments += @('-Version', $env:INPUT_VERSION) }
+          $params = @{
+            NotesOutFile = $env:NOTES_OUT
+            GithubOutput = $env:GITHUB_OUTPUT
+          }
+          if ($env:INPUT_VERSION) { $params.Version = $env:INPUT_VERSION }
           if ($env:INPUT_NOTES) {
             $notesInput = Join-Path $env:RUNNER_TEMP 'workflow-notes.md'
             [System.IO.File]::WriteAllText($notesInput, $env:INPUT_NOTES, (New-Object System.Text.UTF8Encoding($false)))
-            $arguments += @('-NotesFile', $notesInput)
+            $params.NotesFile = $notesInput
           }
-          $arguments += @('-NotesOutFile', $env:NOTES_OUT, '-GithubOutput', $env:GITHUB_OUTPUT)
-          & .\scripts\resolve-release.ps1 @arguments
+          & .\scripts\resolve-release.ps1 @params
 
       - name: Resolve runtime source
         id: source
