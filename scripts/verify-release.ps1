@@ -486,13 +486,19 @@ if ($Remote) {
 
     if (-not [string]::IsNullOrWhiteSpace($Repository) -and -not [string]::IsNullOrWhiteSpace($Tag)) {
         $expectedAssetNames = @($gameName, $launcherName, $launcherConfigName, 'latest.json', $sumsName)
-        $releaseResponse = Invoke-DQ4Gh -Arguments @('api', ("repos/{0}/releases/tags/{1}" -f $Repository, $Tag))
+        # Draft releases are not returned by /releases/tags/<tag> (HTTP 404),
+        # so look through the release list, which is where drafts are exposed.
+        $releaseResponse = Invoke-DQ4Gh -Arguments @('api', ("repos/{0}/releases?per_page=100" -f $Repository))
         if ($releaseResponse.ExitCode -ne 0) {
-            Add-DQ4Failure -Message ("gh api release lookup failed: {0}" -f $releaseResponse.Output)
+            Add-DQ4Failure -Message ("gh api release list failed: {0}" -f $releaseResponse.Output)
         }
         else {
             try {
-                $release = $releaseResponse.Output | ConvertFrom-Json
+                $releaseList = $releaseResponse.Output | ConvertFrom-Json
+                $release = @($releaseList) | Where-Object { [string]$_.tag_name -eq $Tag } | Select-Object -First 1
+                if (-not $release) {
+                    Add-DQ4Failure -Message ("release not found in release list: {0}" -f $Tag)
+                }
             }
             catch {
                 Add-DQ4Failure -Message ("could not parse gh release JSON: {0}" -f $_.Exception.Message)
